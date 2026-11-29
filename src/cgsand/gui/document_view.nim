@@ -16,6 +16,8 @@ type
     script*: Property[Script]
     scriptStage*: Property[ScriptStage]
     viewport*: Property[Mat4]
+    highlightedEntities* {.unprintable.}: Property[seq[EntityId]]
+      ## entities highlighted on the scene (the scene tree selection)
     documentPixels: AntialiasedFramebuffer
 
     darkTheme: Property[bool]
@@ -193,6 +195,12 @@ method drawInner*(this: DocumentView, ctx: DrawContext) =
       glDisable(GL_DEPTH_TEST)
 
       draw2dWorld(ctx, this.script[].world[], this.viewport[], proj, pixelsPerUnit, this.meshCache)
+
+      # selection highlights from the scene tree, drawn on top of everything
+      drawEntityHighlights(
+        ctx, this.script[].world[], this.highlightedEntities[],
+        this.viewport[], proj, pixelsPerUnit, this.meshCache,
+      )
 
       glDisable(GlBlend)
     finally:

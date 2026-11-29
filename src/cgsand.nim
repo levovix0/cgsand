@@ -198,6 +198,9 @@ proc setupApp*(win: UiWindow): CgsandApp =
         script = binding: app.documentView.script[]
         scriptStage = binding: app.documentView.scriptStage[]
 
+      # the document view highlights the entities selected in the scene tree
+      app.documentView.highlightedEntities[] = binding(app.documentView): app.sceneTree.selected[]
+
 
       - CodeEditor.new as app.codeEditor:
         w = binding: round(
@@ -214,6 +217,12 @@ proc setupApp*(win: UiWindow): CgsandApp =
         visibility = binding:
           if config.codeEditorVisible[] and not hexShown[]: Visibility.visible
           else: Visibility.collapsed
+
+      # the scene tree follows the code editor cursor: the entities generated
+      # by the doc.add statement under the cursor are selected in the tree and
+      # highlighted on the scene
+      app.sceneTree.cursorFile[] = binding(app.codeEditor): app.codeEditor.cursorPath[]
+      app.sceneTree.cursorLine[] = binding(app.codeEditor): app.codeEditor.cursorLine[]
 
 
       - HexEditor.new as app.hexEditor:

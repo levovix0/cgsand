@@ -125,6 +125,11 @@ type
     openedFile*: Event[void]
       ## emitted when a file is opened in this editor (used to switch the
       ## editor pane between the code editor and the hex editor)
+    cursorPath*: Property[string]
+      ## file of the primary text cursor, "" when there is none; tracked for
+      ## the scene tree code feedback (see gui/scene_tree.nim), updated on tick
+    cursorLine*: Property[int]
+      ## 1-based line of the primary text cursor, 0 when there is none
 
   CodeEditorFileOpener* = ref object of FileOpener
     editor*: CodeEditor
@@ -870,10 +875,14 @@ proc checkExternalChanges(this: CodeEditorContent) =
 
 
 proc recordCursorState(this: CodeEditorContent) =
-  ## remember the cursor position, so reopening this file restores it
-  let path = this.path[]
-  if path.len == 0 or this.arrangement == nil or this.arrangement.cursors.len == 0: return
+  ## remember the cursor position, so reopening this file restores it, and
+  ## publish the primary cursor location for the scene tree code feedback
   let editor = this.parentCodeEditor()
+  let path = this.path[]
+  if path.len == 0 or this.arrangement == nil or this.arrangement.cursors.len == 0:
+    # nothing readable under the cursor — the scene tree has nothing to follow
+    if editor != nil: editor.cursorPath[] = ""
+    return
   let state = FileEditorState(
     line: this.arrangement.cursors[0].line,
     col: this.arrangement.cursors[0].col,
@@ -883,6 +892,9 @@ proc recordCursorState(this: CodeEditorContent) =
   this.recordedPath = path
   this.recordedState = state
   setEditorState(path, state)
+  if editor != nil:
+    editor.cursorPath[] = path
+    editor.cursorLine[] = state.line + 1
 
 
 proc restoreSavedState(this: CodeEditorContent, state: FileEditorState) =

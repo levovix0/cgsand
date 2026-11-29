@@ -1,4 +1,4 @@
-import std/[options, math, tables, hashes]
+import std/[options, math, tables, hashes, sets]
 import pkg/[ecs, vmath, bumpy]
 import pkg/pixie/paths
 import pkg/pixie/[fonts]
@@ -457,7 +457,7 @@ proc draw3dWorld*(
   ctx.projection = projection
 
   let globals = w.documentGlobals
-  
+
   template cache(mesh: Mesh, to: untyped): Mesh =
     meshCache.to.cache(w, the EntityId, mesh)
 
@@ -471,6 +471,127 @@ proc draw3dWorld*(
       lightDir = vec3(-0.8, -1, -1.2).normalize,
     )
 
+
+proc premultiplied*(c: Color, alpha: float32): Color =
+  ## color with the given alpha, rgb premultiplied by it: the app draws with
+  ## (GlOne, GlOneMinusSrcAlpha) blending, which expects premultiplied colors
+  color(c.r * alpha, c.g * alpha, c.b * alpha, alpha)
+
+
+proc drawEntityHighlights*(
+  ctx: DrawContext,
+  w: World,
+  eids: seq[EntityId],
+  viewport, projection: Mat4,
+  pixelsPerUnit: float32,
+  meshCache: MeshCache,
+) =
+  ## draws selection highlight overlays for the entities `eids` of the world:
+  ## polygonal surfaces are redrawn in the highlight color, text is redrawn in
+  ## the highlight color, 2d curves get a translucent fill overlay and a
+  ## highlighted stroke
+  ##
+  ## intended to be called after the normal draw passes with the depth test
+  ## disabled, so the highlights are visible on top of everything
+  ## does not touch GL state besides blend — caller enables blend
+  if eids.len == 0: return
+
+  let prevView = ctx.viewportMatrix
+  let prevProj = ctx.projectionMatrix
+  defer:
+    ctx.viewport = prevView
+    ctx.projection = prevProj
+
+  ctx.viewport = viewport
+  ctx.projection = projection
+
+  let globals = w.documentGlobals
+
+  # sky #7fc7ff: readable on both light and dark document backgrounds
+  let strokeColor = color(127/255, 199/255, 1, 1)
+  let fillColor = premultiplied(strokeColor, 0.4)
+  let highlightThickness: Thickness = 2.5 / pixelsPerUnit
+
+  # alive eids to highlight; eids may reference the previous world after a
+  # script rebuild
+  var alive: HashSet[EntityId]
+  for eid in eids:
+    if w.isAlive(eid): alive.incl eid
+
+  if alive.len == 0: return
+
+  glEnable(GlBlend)
+  glBlendFuncSeparate(GlOne, GlOneMinusSrcAlpha, GlOne, GlOne)
+
+  template cache(mesh: Mesh, to: untyped): Mesh =
+    meshCache.to.cache(w, the EntityId, mesh)
+
+  w.forEach (EntityId, surface: PolygonalSurface3, transform: Transform3||dmat4()):
+    let eid = the EntityId
+    if eid notin alive or surface == nil: continue
+    ctx.fill3dMeshShadedByNormalsSingleSide(
+      grid3ToMesh(surface[]).cache(polygonalSurface3),
+      color = strokeColor,
+      shadowColor = color(0.3, 0.5, 0.78),
+      transform = mat4(transform),
+      lightDir = vec3(-0.8, -1, -1.2).normalize,
+    )
+
+
+  w.forEach (
+    text: Text,
+    pos: Position2||p2(),
+    posAt: PositionAt||PositionAtTopLeft,
+    font: Typeface||globals.font,
+    size: FontSize||globals.fontSize,
+    transform: Transform3||dmat4(),
+  ):
+    let eid = the EntityId
+    if eid notin alive: continue
+    drawDocText(
+      ctx, text, pos, strokeColor, posAt, font, size,
+      axisYUp = globals.axisYDirection == AxisYUp, transform = mat4(transform),
+    )
+
+
+  w.forEach (
+    curve: Curve2|(OwnedCurve2|CircleArc2|EllipseArc2|Path2),
+    Fill,
+    opt PointCount,
+    transform: Transform3||dmat4(),
+  ):
+    let eid = the EntityId
+    if eid notin alive: continue
+    let pointCount =
+      if has PointCount: the PointCount
+      else: int(pixelsPerUnit * curve.bounds.size.length).clamp(8, 256)
+    ctx.fill2dMeshFlat(
+      curve.toMesh(pointCount).cache(curve2Fill),
+      color = fillColor,
+      transform = transform.mat4,
+    )
+
+
+  w.forEach (
+    curve: Curve2|(OwnedCurve2|CircleArc2|EllipseArc2|Path2),
+    opt PointCount,
+    transform: Transform3||dmat4(),
+  ):
+    let eid = the EntityId
+    if eid notin alive: continue
+    let pointCount =
+      if has PointCount: the PointCount
+      else: int(pixelsPerUnit * curve.bounds.size.length).clamp(8, 256)
+    let pts = curve.points(pointCount)
+    for i in 0 ..< pts.len - 1:
+      ctx.drawLineSection(line(pts[i], pts[i + 1]), strokeColor, some highlightThickness, transform = transform.mat4)
+
+  w.forEach (EntityId, curve: LineSection2, transform: Transform3||dmat4()):
+    let eid = the EntityId
+    if eid notin alive: continue
+    let pts = [curve.startPoint, curve.endPoint]
+    for i in 0 ..< pts.len - 1:
+      ctx.drawLineSection(line(pts[i], pts[i + 1]), strokeColor, some highlightThickness, transform = transform.mat4)
 
 
 proc entityBoundsCallback*(world: World, eid: EntityId): Bounds2 {.cdecl.} =

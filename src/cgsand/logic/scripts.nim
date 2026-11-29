@@ -116,7 +116,13 @@ proc scriptWorker(info: WorkerArgs) {.thread.} =
       if s.lib != nil:
         unloadLib(s.lib)
         s.lib = nil
-    withLock s.lock: s.stage = Idle
+    # the lib that owned the world may have been unloaded: nil the world
+    # pointer together with the stage change, so the scene tree and the
+    # document view never read the freed world (they check the stage first
+    # under the same lock and treat a nil world as "nothing to show")
+    withLock s.lock:
+      s.world = nil
+      s.stage = Idle
     return
 
 
