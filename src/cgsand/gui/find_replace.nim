@@ -194,6 +194,11 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
       if root.editor.content.search.active[]: Visibility.visible
       else: Visibility.collapsed
 
+    # the panel floats over the editor text area; claim the default cursor,
+    # so the text cursor of the editor under the panel doesn't show through
+    # it (the fields and buttons set their own cursors)
+    cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
+
     - UiRect.new:
       this.fill(parent)
       radius = 6

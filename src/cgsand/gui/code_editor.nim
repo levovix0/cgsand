@@ -1018,11 +1018,14 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
 
       # menu items; enabled state is a property of the menu, so bindings
       # built from it track its changes
+      # (each item claims the default cursor, so the text cursor of the
+      # editor under the menu doesn't show through it)
       - MouseArea.new:
         x = binding: root.menuX[]
         y = binding: root.menuY[]
         w = ContextMenuWidth
         h = ContextMenuItemH
+        cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
 
         - UiRect.new:
           this.fill(parent)
@@ -1050,6 +1053,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         y = binding: root.menuY[] + ContextMenuItemH
         w = ContextMenuWidth
         h = ContextMenuItemH
+        cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
 
         - UiRect.new:
           this.fill(parent)
@@ -1077,6 +1081,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         y = binding: root.menuY[] + 2 * ContextMenuItemH
         w = ContextMenuWidth
         h = ContextMenuItemH
+        cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
 
         - UiRect.new:
           this.fill(parent)
