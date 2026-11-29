@@ -3,8 +3,9 @@ import std/macros
 import pkg/ecs except add
 import pkg/[sigeo/core, chroma]
 import pkg/sigeo/surfaces/[grids]
+import pkg/sigui/colorutils
 export ecs except add
-export core, chroma
+export core, chroma, colorutils
 
 when defined(script):
   import std/os

@@ -1,4 +1,4 @@
-import std/[options, math, tables]
+import std/[options, math, tables, hashes]
 import pkg/[ecs, vmath, bumpy]
 import pkg/pixie/paths
 import pkg/pixie/[fonts]
@@ -6,15 +6,22 @@ import pkg/toscel/[fonts]
 import pkg/rice/[primitives, transform, texts, paths, contexts, polygonal3d, gl, hatching]
 import pkg/sigeo/surfaces/[grids]
 import ../../lib/[sandbox, geom2d, text]
-import ./[bounds, doclayout, document_globals, dashing]
+import ./[bounds, doclayout, document_globals, dashing, contours]
 
 
 type
+  SubWorldFill* = object
+    geometryHash*: Option[Hash]
+      ## hash of the curves the mesh was built from. It is checked every frame:
+      ## a sub-world can be modified, or freed, its address taken by a new one
+    mesh*: Mesh
+
   MeshCache* = ref object
     polygonalSurface3*: Table[(pointer, EntityId), Mesh]
     pathStroke*: Table[(pointer, EntityId), Mesh]
     pathFill*: Table[(pointer, EntityId), Mesh]
     curve2Fill*: Table[(pointer, EntityId), Mesh]
+    subWorldFill*: Table[pointer, SubWorldFill]
 
 
 template cache*(tabl: var Table[(pointer, EntityId), Mesh], world: World, ent: EntityId, orCreate: Mesh): var Mesh =
@@ -22,6 +29,23 @@ template cache*(tabl: var Table[(pointer, EntityId), Mesh], world: World, ent: E
   if mesh[].vao == nil:
     mesh[] = orCreate
   mesh[]
+
+
+proc curvesHash(w: World): Hash =
+  ## a cheap fingerprint of the 2d curves of the world and their transforms:
+  ## points sampled along every curve
+  w.forEach (
+    curve: Curve2|(OwnedCurve2|LineSection2|CircleArc2|EllipseArc2|Path2),
+    t: Transform3||dmat4(),
+  ):
+    for i in 0..16:
+      let p = curve.pointAt(i / 16)
+      result = result !& hash(p.x)
+      result = result !& hash(p.y)
+    for i in 0..3:
+      for j in 0..3:
+        result = result !& hash(t[i][j])
+  result = !$result
 
 
 proc grid3ToMesh(grid: Grid3): Mesh =
@@ -171,6 +195,31 @@ proc recommendedPointCount(curve: Curve2, typicalCount = 32): int =
       result += recommendedPointCount(c, typicalCount)
   else:
     return typicalCount
+
+
+proc toMesh*(contours: openArray[Path2]): Mesh =
+  ## triangulates the areas enclosed by the contours into a single mesh
+  var polygons: seq[Polygon]
+  for c in contours:
+    var points: Polygon
+    let pointCount = c.recommendedPointCount
+    for t in 0..<pointCount:
+      points.add c.pointAt(t / pointCount).V2.vec2
+    polygons.add points
+  let verts = triangulate(polygons, NonZero)
+  if verts.len > 0:
+    result = newMesh(verts, GL_TRIANGLES)
+
+
+proc fillMesh(w: World, meshCache: MeshCache): Mesh =
+  ## mesh of the shape enclosed by the outer contours of a sub-world, cached by its address
+  let geometryHash = w.curvesHash
+  # a pointer into the table, not a copy: the entry must be updated in place
+  let cached = meshCache.subWorldFill.mgetOrPut(cast[pointer](w), SubWorldFill()).addr
+  if cached[].geometryHash != some(geometryHash):
+    cached[].geometryHash = some(geometryHash)
+    cached[].mesh = w.outerContours.toMesh
+  cached[].mesh
 
 
 proc drawDocText*(
@@ -346,13 +395,14 @@ proc draw2dWorld*(
     drawDocText(ctx, text, pos, fg, posAt, font, size, axisYUp = globals.axisYDirection == AxisYUp, transform = mat4(transform))
 
 
-  w.forEach (sub: SubWorld, pos: Position2||p2(), opt PositionAt, transform: Transform3||dmat4()):
+  w.forEach (sub: SubWorld, pos: Position2||p2(), opt PositionAt, opt Fill, transform: Transform3||dmat4()):
     if sub == nil: continue
+    
+    let subGlobals = sub.documentGlobals
 
     # todo: documentLayout is recomputed every frame here; cache it
     var anchor = v2(0, 0)
     if has PositionAt:
-      let subGlobals = sub.documentGlobals
       let b = sub.documentLayout(subGlobals).contentBounds
       if not b.empty:
         let f = (the PositionAt).factor()
@@ -363,11 +413,11 @@ proc draw2dWorld*(
           (if axisYUp: b.max.y - f.y * sz.y else: b.min.y + f.y * sz.y),
         )
 
-    let innerViewport = combine(
+    let subTransform = combine(
       mat4(transform),
       translate(vec3(pos.x - anchor.x, pos.y - anchor.y, 0)),
-      viewport,
     )
+    let innerViewport = combine(subTransform, viewport)
     let outerToGl = combine(viewport, projection)
     let innerToGl = combine(innerViewport, projection)
     template screenScale(m: Mat4): float32 =
@@ -378,6 +428,11 @@ proc draw2dWorld*(
     let outerScale = screenScale(outerToGl)
     let innerScale = screenScale(innerToGl)
     let innerPixelsPerUnit = if outerScale > 0: pixelsPerUnit * innerScale / outerScale else: pixelsPerUnit
+    if has Fill:
+      let mesh = sub.fillMesh(meshCache)
+      if mesh.vao != nil:
+        ctx.fill2dMeshFlat(mesh, color = subGlobals.background, transform = subTransform)
+
     GC_ref(sub)
     draw2dWorld(ctx, sub, innerViewport, projection, innerPixelsPerUnit, meshCache)
 

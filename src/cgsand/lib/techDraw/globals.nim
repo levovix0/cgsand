@@ -26,13 +26,13 @@ let hatchingLine* = PixelThickness 0.75
 let hiddenLine* = (
   PixelThickness 0.75,
   Dashing(pattern: @[1, 1]),
-  (if darkTheme: "#8e93ff".parseHtmlHex else: "#000000".parseHtmlHex),
+  (if darkTheme: "#8e93ff".color else: "#000000".color),
   Stroke(),
 )
 let axialLine* = (
   PixelThickness 1.5,
   Dashing(pattern: @[1, 0.5, 0, 0.5]),
-  (if darkTheme: "#ff9e49".parseHtmlHex else: "#000000".parseHtmlHex),
+  (if darkTheme: "#ff9e49".color else: "#000000".color),
   Stroke(),
 )
 let dimFontSize* = FontSize 0.5
@@ -45,8 +45,8 @@ proc setTechDrawGlobals*(globals: EntityId) =
       autoSize: true,
       margin: v2(2, 2),
       mmScale: 2/1.mm,
-      foreground: (if darkTheme: color(0.75, 0.75, 0.8) else: color(0, 0, 0)),
-      background: (if darkTheme: color(0, 0, 0, 0) else: color(1, 1, 1)),
+      foreground: (if darkTheme: "#bfbfcc".color else: "#000000".color),
+      background: (if darkTheme: "#262626".color else: "#ffffff".color),
     )
     add AxisYDown
     add FontSize 1

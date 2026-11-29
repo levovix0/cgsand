@@ -56,8 +56,8 @@ proc transformToCenter*(g: BushingDesc): M4 =
   translate v3(-g.H/2, 0, 0)
 
 
-proc draw*(g: BushingDesc, sketch = doc, backLines = true, axialLines = true, hatching = true) =
-  if sketch == nil: return
+proc draw*(g: BushingDesc, doc = doc, backLines = true, axialLines = true, hatching = true) =
+  if doc == nil: return
 
   let fgLine = (mainLine, doc.fgColor)
   let haLine = (g.hatching, hatchingLine)

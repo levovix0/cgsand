@@ -5,7 +5,7 @@ import pkg/sigui/rendering/rice_backend
 import pkg/toscel/[colors]
 import pkg/sigui/properties
 import ../../lib/[sandbox, geom2d, text]
-import ./[doclayout, document_globals, dashing]
+import ./[doclayout, document_globals, dashing, contours]
 import ../fileformats/[pdf]
 
 
@@ -324,13 +324,13 @@ proc renderWorld(o: var PdfWriter, ctx: PdfRenderCtx, w: World, wGlobals: Docume
       o.pages[ctx.pi].drawText(o, font, sizePt, fg, baselineX, baselineY, lineText, ta, tb, tc, td)
 
 
-  w.forEach (sub: SubWorld, pos: Position2 || p2(), opt PositionAt, t3: Transform3||dmat4()):
+  w.forEach (sub: SubWorld, pos: Position2 || p2(), opt PositionAt, opt Fill, t3: Transform3||dmat4()):
     if sub == nil: continue
+    let subGlobals = sub.documentGlobals
     GC_ref(sub)
     var anchorX = 0.0
     var anchorY = 0.0
     if has PositionAt:
-      let subGlobals = sub.documentGlobals
       let b = sub.documentLayout(subGlobals).contentBounds
       if not b.empty:
         let f = (the PositionAt).factor()
@@ -339,6 +339,15 @@ proc renderWorld(o: var PdfWriter, ctx: PdfRenderCtx, w: World, wGlobals: Docume
         anchorX = b.min.x + f.x.float64 * sz.x
         anchorY = (if axisYUp: b.max.y - f.y.float64 * sz.y else: b.min.y + f.y.float64 * sz.y)
     let subExtraT = extraT * translate(dvec3(pos.x - anchorX, pos.y - anchorY, 0)) * t3
+
+    if has Fill:
+      # (SubWorld, Fill) hides what was drawn before it
+      for c in sub.outerContours:
+        var pts: seq[Vec2]
+        for q in c.points(c.recommendedPointCount):
+          pts.add ctx.toPagePos(subExtraT * q.V2.vec2)
+        o.pages[ctx.pi].fillPolygon(pts, subGlobals.background)
+
     renderWorld(o, ctx, sub, sub.documentGlobals, subExtraT)
 
 
