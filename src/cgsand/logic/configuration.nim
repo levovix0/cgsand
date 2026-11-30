@@ -216,19 +216,80 @@ proc getConfigFilePath*(): string =
 
 let configFilePath* = getConfigFilePath()
 
+const editorStatesKey* = "editorStates"
+
+proc isPortableMode*(): bool =
+  ## портативный режим: config.json лежит рядом с бинарником
+  configFilePath == getAppDir() / "config.json"
+
+proc readConfigJson(): JsonNode =
+  try:
+    result = readFile(configFilePath).parseJson
+  except CatchableError:
+    result = newJObject()
+  if result.kind != JObject:
+    result = newJObject()
+
+# --- очередь записи: один поток, FIFO, атомарная замена файла ---
+
+type WriteJob = tuple[path, text: string]
+
+var gWriteChan: Channel[WriteJob]
+var gWriter: Thread[void]
+
+proc writerLoop() {.thread.} =
+  while true:
+    let job = gWriteChan.recv()
+    if job.path.len == 0: break  # сигнал остановки
+    try:
+      createDir(job.path.parentDir)
+      let tmp = job.path & ".tmp"
+      writeFile(tmp, job.text)
+      moveFile(tmp, job.path)  # файл не остаётся наполовину записанным
+    except CatchableError: discard
+
+gWriteChan.open()
+createThread(gWriter, writerLoop)
+
+proc enqueueWrite*(path, text: string) =
+  ## текст копируется в очередь сразу, дальше поток работает со своей копией
+  gWriteChan.send((path: path, text: text))
+
+proc stopConfigWriter*() =
+  ## дождаться записи всей очереди; вызвать при выходе из приложения
+  gWriteChan.send((path: "", text: ""))
+  joinThread(gWriter)
+
+# --- единственное in-memory представление config.json (только главный поток) ---
+
+var gConfigRoot = readConfigJson()
+
+proc flushConfigRoot() =
+  enqueueWrite(configFilePath, gConfigRoot.pretty)
+
+proc loadEditorStates*(): JsonNode =
+  if gConfigRoot.hasKey(editorStatesKey): gConfigRoot[editorStatesKey]
+  else: newJObject()
+
+proc setEditorStates*(states: JsonNode) =
+  ## используется только в портативном режиме
+  gConfigRoot[editorStatesKey] = states
+  flushConfigRoot()
+
+proc save*(cfg: Config) =
+  try:
+    # обновляем только ключи Config, остальные (editorStates) сохраняются
+    for k, v in cfg.toJson.parseJson:
+      gConfigRoot[k] = v
+    flushConfigRoot()
+  except: discard
+
 proc loadConfig*: Config =
   if fileExists(configFilePath):
     try:
       fromJson(readFile(configFilePath), Config)
     except: Config()
   else: Config()
-
-proc save*(cfg: Config) =
-  try:
-    createDir(configFilePath.parentDir)
-    writeFile(configFilePath, pretty(cfg.toJson.parseJson))
-  except: discard
-
 
 var config* = loadConfig()
 

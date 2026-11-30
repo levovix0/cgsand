@@ -1,10 +1,11 @@
 ## persistent per-file editor state: remembers the cursor position and scroll
 ## offset of each opened file, so reopening a file restores where the user
 ## left off instead of jumping to the top
+## portable mode: the states are stored under "editorStates" in config.json
 
 
 import std/[json, os, tables]
-import ./asyncio
+import ./configuration
 
 
 type FileEditorState* = object
@@ -23,15 +24,20 @@ proc stateKey(path: string): string =
 
 proc loadStates() =
   try:
-    let statesJson = readFile(stateFilePath()).parseJson
-    for path, node in statesJson:
-      gStates[path] = FileEditorState(
-        line: node{"line"}.getInt(0),
-        col: node{"col"}.getInt(0),
-        scrollY: node{"scrollY"}.getFloat(0),
-      )
+    let statesJson =
+      if isPortableMode(): loadEditorStates()
+      else:
+        try: readFile(stateFilePath()).parseJson
+        except CatchableError: newJObject()  # missing or corrupted state file
+    if statesJson.kind == JObject:
+      for path, node in statesJson:
+        gStates[path] = FileEditorState(
+          line: node{"line"}.getInt(0),
+          col: node{"col"}.getInt(0),
+          scrollY: node{"scrollY"}.getFloat(0),
+        )
   except CatchableError:
-    discard  # missing or corrupted state file — start with no saved states
+    discard
 
 proc ensureLoaded() =
   if not gLoaded:
@@ -45,7 +51,7 @@ proc editorState*(path: string): FileEditorState =
   gStates.getOrDefault(stateKey(path))
 
 proc setEditorState*(path: string, state: FileEditorState) =
-  ## update the state of `path` and persist all states (the write is async)
+  ## update the state of `path` and queue the write of all states
   if path.len == 0: return
   ensureLoaded()
   let key = stateKey(path)
@@ -55,6 +61,8 @@ proc setEditorState*(path: string, state: FileEditorState) =
   var statesJson = newJObject()
   for savedPath, s in gStates:
     statesJson[savedPath] = %*{"line": s.line, "col": s.col, "scrollY": s.scrollY}
-  try: createDir(stateFilePath().parentDir)  # the save thread does not create dirs
-  except CatchableError: discard
-  scheduleFileSave(stateFilePath(), statesJson.pretty)
+
+  if isPortableMode():
+    setEditorStates(statesJson)
+  else:
+    enqueueWrite(stateFilePath(), statesJson.pretty)
