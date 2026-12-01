@@ -180,6 +180,7 @@ proc setupApp*(win: UiWindow): CgsandApp =
 
         rootPath = getCurrentDir()
         currentFile = binding: config.scriptFile[]
+        expandedDirs = this.currentFile[].parentDir.relativePath(this.rootPath[]).allExpandedDirsTo
 
 
       - SceneTree.new as app.sceneTree:

@@ -11,6 +11,9 @@ type
   TreeEntry = object
     name: string
     path: string
+      ## full path of the entry
+    relPath: string
+      ## path relative to the tree root, in the form used by `expandedDirs`
     isDir: bool
     depth: int
     expanded: bool
@@ -23,8 +26,9 @@ type
     fileOpener* {.unprintable.}: Property[seq[FileOpener]]
 
     expandedDirs*: Property[seq[string]]
-      ## full paths of folders that show their children (plus plain names
-      ## from the default value, matching any folder with that name)
+      ## paths of folders that show their children, relative to the tree root:
+      ##   "dirname" expands <root>/dirname
+      ##   "path/to/dirname" expands <root>/path/to/dirname
 
 registerComponent FileTree
 
@@ -42,34 +46,43 @@ const
 proc `<`(a, b: TreeEntry): bool = a.name < b.name
 
 
-proc visibleEntries(dir: string, depth: int, expandedDirs: seq[string], result: var seq[TreeEntry]) =
-  ## entries of `dir`, descending into each expanded folder right after
-  ## the folder itself, so children appear directly under it
+proc allExpandedDirsTo*(path: string): seq[string] =
+  ## for something like "path/to/dir" returns @["path", "path/to", "path/to/dir"]
+  var path = path
+  result.insert path
+  while true:
+    var (head, _) = path.splitPath
+    if head == "/" or head == "": break
+    path = head
+    result.insert path
+
+
+proc visibleEntries(dir: string, dirRel: string, depth: int, expandedDirs: seq[string], result: var seq[TreeEntry]) =
+  ## entries of `dir` (`dirRel` is `dir` relative to the tree root, "" for the root itself),
+  ## descending into each expanded folder right after the folder itself, so children appear directly under it
   var folders: seq[TreeEntry] = @[]
   var files: seq[TreeEntry] = @[]
 
   for kind, path in walkDir(dir):
-    # the default `expandedDirs` contains plain dir names, clicks add full paths
-    let expanded = (path in expandedDirs or path.splitPath.tail in expandedDirs)
+    let tail = path.splitPath.tail
+    let relPath = (if dirRel == "": tail else: dirRel / tail)
+    # `expandedDirs` contains paths relative to the tree root, like relPath
+    let expanded = relPath in expandedDirs
     if kind in {pcDir, pcLinkToDir}:
-      folders.add(TreeEntry(name: path.splitPath.tail, path: path, isDir: true, depth: depth,
-        expanded: expanded))
+      folders.add(TreeEntry(name: tail, path: path, relPath: relPath, isDir: true, depth: depth, expanded: expanded))
     else:
-      files.add(TreeEntry(name: path.splitPath.tail, path: path, isDir: false, depth: depth))
+      files.add(TreeEntry(name: tail, path: path, relPath: relPath, isDir: false, depth: depth))
 
   for folder in sorted folders:
     result.add folder
     if folder.expanded:
-      visibleEntries(folder.path, depth + 1, expandedDirs, result)
+      visibleEntries(folder.path, folder.relPath, depth + 1, expandedDirs, result)
 
   result.add sorted files
 
 
 method init(this: FileTree) =
   procCall this.super.init()
-
-  # default: show the examples folder expanded
-  this.expandedDirs = @["examples"].property
 
   this.makeLayout:
     - UiRect.new:
@@ -116,7 +129,7 @@ method init(this: FileTree) =
 
         var entries: seq[TreeEntry]
         try:
-          visibleEntries(root.rootPath[], 0, root.expandedDirs[], entries)
+          visibleEntries(root.rootPath[], "", 0, root.expandedDirs[], entries)
         except CatchableError:
           discard
 
@@ -179,15 +192,10 @@ method init(this: FileTree) =
               if entry.isDir:
                 var dirs = root.expandedDirs[]
                 if entry.expanded:
-                  # the folder can be listed by a full path or by a plain name
-                  # (the default expandedDirs uses plain names), remove both,
-                  # otherwise the folder would stay expanded
-                  let pathI = dirs.find(entry.path)
-                  if pathI != -1: dirs.delete(pathI)
-                  let nameI = dirs.find(entry.path.splitPath.tail)
-                  if nameI != -1: dirs.delete(nameI)
+                  let i = dirs.find(entry.relPath)
+                  if i != -1: dirs.delete(i)
                 else:
-                  dirs.add entry.path
+                  dirs.add entry.relPath
                 root.expandedDirs[] = dirs
               else:
                 root.fileOpener[].open(Location(path: entry.path.absolutePath))
