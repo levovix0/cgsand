@@ -4,9 +4,9 @@ let rootDir = getCurrentDir()
 
 mkdir "build"
 withDir "build":
-  rmdir "linux_x64_portable"
-  mkdir "linux_x64_portable"
-  withDir "linux_x64_portable":
+  rmdir "cgsand_linux_x64_portable"
+  mkdir "cgsand_linux_x64_portable"
+  withDir "cgsand_linux_x64_portable":
     exec "wget https://nim-lang.org/download/nim-2.4.2-linux_x64.tar.xz"
     exec "tar xf nim-2.4.2-linux_x64.tar.xz"
     rmfile "nim-2.4.2-linux_x64.tar.xz"
@@ -25,4 +25,7 @@ withDir "build":
       "nimCompiler": "nim-2.4.2/bin/nim",
       "nimsuggest": "nim-2.4.2/bin/nimsuggest",
     }
+
+  rmfile "cgsand_linux_x64_portable.tar.gz"
+  exec "tar -czvf cgsand_linux_x64_portable.tar.gz ./cgsand_linux_x64_portable"
 
