@@ -4,7 +4,7 @@ import pkg/sigui/[events, properties, uiobj]
 import pkg/toscel/[colors]
 import ./fonts
 export fonts
-export localize
+export localize except locale
 
 requireLocalesToBeTranslated ("ru", "")
 
@@ -65,6 +65,8 @@ type
       ## fill under all matches of the find/replace search in the code editor
 
     sText*: Color
+
+  WriteJob = tuple[path, text: string]
 
 
 macro genconfig(typename, body: untyped) =
@@ -219,7 +221,7 @@ let configFilePath* = getConfigFilePath()
 const editorStatesKey* = "editorStates"
 
 proc isPortableMode*(): bool =
-  ## портативный режим: config.json лежит рядом с бинарником
+  ## config.json near the binary
   configFilePath == getAppDir() / "config.json"
 
 proc readConfigJson(): JsonNode =
@@ -230,9 +232,8 @@ proc readConfigJson(): JsonNode =
   if result.kind != JObject:
     result = newJObject()
 
-# --- очередь записи: один поток, FIFO, атомарная замена файла ---
 
-type WriteJob = tuple[path, text: string]
+# --- FIFO file write job queue ---
 
 var gWriteChan: Channel[WriteJob]
 var gWriter: Thread[void]
@@ -240,27 +241,28 @@ var gWriter: Thread[void]
 proc writerLoop() {.thread.} =
   while true:
     let job = gWriteChan.recv()
-    if job.path.len == 0: break  # сигнал остановки
+    if job.path.len == 0: break  # stop signal
     try:
       createDir(job.path.parentDir)
       let tmp = job.path & ".tmp"
       writeFile(tmp, job.text)
-      moveFile(tmp, job.path)  # файл не остаётся наполовину записанным
+      moveFile(tmp, job.path)  # move the full file after write
     except CatchableError: discard
 
 gWriteChan.open()
 createThread(gWriter, writerLoop)
 
 proc enqueueWrite*(path, text: string) =
-  ## текст копируется в очередь сразу, дальше поток работает со своей копией
+  ## copies text to the queue
   gWriteChan.send((path: path, text: text))
 
 proc stopConfigWriter*() =
-  ## дождаться записи всей очереди; вызвать при выходе из приложения
+  ## waits reads, must be called before application exits
   gWriteChan.send((path: "", text: ""))
   joinThread(gWriter)
 
-# --- единственное in-memory представление config.json (только главный поток) ---
+
+# --- global in-memory config.json (for the main thread) ---
 
 var gConfigRoot = readConfigJson()
 
@@ -278,7 +280,7 @@ proc setEditorStates*(states: JsonNode) =
 
 proc save*(cfg: Config) =
   try:
-    # обновляем только ключи Config, остальные (editorStates) сохраняются
+    # update only the Config keys
     for k, v in cfg.toJson.parseJson:
       gConfigRoot[k] = v
     flushConfigRoot()
@@ -336,6 +338,8 @@ var colorTheme* = darkColorTheme.property
 var configEvents: EventHandler
   ## global event handler for reacting to config property changes
 
+var locale*: Property[LangVar]
+
 
 proc applyLanguage*() =
   ## applies the language selected in the config to the global locale
@@ -343,6 +347,7 @@ proc applyLanguage*() =
     globalLocale[0] = (config.language[], "")
   else:
     globalLocale[0] = systemLocale()
+  locale[] = globalLocale
 
 
 proc applyUiTheme*() =

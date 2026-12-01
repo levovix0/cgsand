@@ -111,8 +111,8 @@ proc getDirItems*(dir: string): seq[BrowserItem] =
 
 
 proc shortcutGroups(): seq[(string, seq[int])] =
-  ## all registered shortcuts grouped by the prefix of their id ("file.open"
-  ## -> group "file"); groups are sorted by category name
+  ## all registered shortcuts grouped by the prefix of their id
+  ## ("file.open" -> group "file"); groups are sorted by category name
   for i, s in appShortcuts:
     let category = s.id.split('.', 1)[0]
     var found = false
@@ -127,12 +127,12 @@ proc shortcutGroups(): seq[(string, seq[int])] =
   result.sort(proc(a, b: (string, seq[int])): int = cmp(a[0], b[0]))
 
 
-proc categoryTitle(category: string): string =
+proc categoryTitle(locale: LangVar, category: string): string =
   case category
-  of "app": tr"Application"
-  of "edit": tr"Edit"
-  of "file": tr"File"
-  of "terminal": tr"Terminal"
+  of "app": locale.tr"Application"
+  of "edit": locale.tr"Edit"
+  of "file": locale.tr"File"
+  of "terminal": locale.tr"Terminal"
   else: category.capitalizeAscii()
 
 
@@ -324,6 +324,7 @@ method init*(this: TitleBar) =
 
       --- Uiobj.new:  # recreated on language change and on open, so the file
         # browser is built when the document is already loaded
+        # todo: use bindings to track locale instead
         <--- {update}: config.language[]; root.saveFileDialogOpened[]
 
         this.fill(parent.content)
@@ -509,7 +510,7 @@ method init*(this: TitleBar) =
               - UiText.new:
                 left = parent.left
                 top = parent.top + rowY
-                text = categoryTitle(category)
+                text = binding: locale[].categoryTitle(category)
                 font = font_default.withSize(13)
                 color = binding: colorTheme[].fgMuted
 

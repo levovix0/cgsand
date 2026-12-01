@@ -228,7 +228,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
       left = toggleReplaceBtn.right + PanelGap
       y = PanelPad
       right = caseSensitiveBtn.left - PanelGroupGap
-      placeholder = tr"Find"
+      placeholder = binding: locale[].tr"Find"
       valid = binding:
         not (root.editor.content.search.query[].len > 0 and
             root.editor.content.search.resultsCount[] == 0)
@@ -307,7 +307,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
       left = toggleReplaceBtn.right + PanelGap
       y = PanelPad + PanelRowH + PanelGap
       right = replaceBtn.left - PanelGroupGap
-      placeholder = tr"Replace"
+      placeholder = binding: locale[].tr"Replace"
       visibility = binding:
         if root.replaceRowVisible[]: Visibility.visible
         else: Visibility.collapsed
@@ -321,7 +321,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
     - Button.new as replaceBtn:
       y = binding: PanelPad + PanelRowH + PanelGap + (PanelRowH - this.h[]) / 2
       right = replaceAllBtn.left - PanelBtnGap
-      text = tr"Replace"
+      text = binding: locale[].tr"Replace"
       visibility = binding:
         if root.replaceRowVisible[]: Visibility.visible
         else: Visibility.collapsed
@@ -333,7 +333,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
     - Button.new as replaceAllBtn:
       y = binding: PanelPad + PanelRowH + PanelGap + (PanelRowH - this.h[]) / 2
       right = parent.right - PanelPad
-      text = tr"All"
+      text = binding: locale[].tr"All"
       visibility = binding:
         if root.replaceRowVisible[]: Visibility.visible
         else: Visibility.collapsed

@@ -388,7 +388,7 @@ method init(this: Breadcrumbs) =
         - MouseArea.new:  # opens the list of symbols of the current file
           x = moreX
           this.fillVertical(parent)
-          w = font.layoutBounds(tr"go to symbol...").x + 10
+          w = binding: font.layoutBounds(locale[].tr"go to symbol...").x + 10
           cursor = pointingHand
 
           - UiRect.new:
@@ -402,7 +402,7 @@ method init(this: Breadcrumbs) =
           - UiText.new:
             centerX = parent.center
             centerY = parent.center
-            text = tr"go to symbol..."
+            text = binding: locale[].tr"go to symbol..."
             font = font
             color = binding:
               if parent.hovered[]: colorTheme[].cActive

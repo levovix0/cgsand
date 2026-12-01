@@ -1049,7 +1049,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         - UiText.new:
           x = 10
           centerY = parent.center
-          text = tr"Cut"
+          text = binding: locale[].tr"Cut"
           font = font_monospace.withSize(12)
           color = binding:
             if root.cutEnabled[]: colorTheme[].sText
@@ -1077,7 +1077,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         - UiText.new:
           x = 10
           centerY = parent.center
-          text = tr"Copy"
+          text = binding: locale[].tr"Copy"
           font = font_monospace.withSize(12)
           color = binding:
             if root.copyEnabled[]: colorTheme[].sText
@@ -1105,7 +1105,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         - UiText.new:
           x = 10
           centerY = parent.center
-          text = tr"Paste"
+          text = binding: locale[].tr"Paste"
           font = font_monospace.withSize(12)
           color = binding:
             if root.pasteEnabled[]: colorTheme[].sText

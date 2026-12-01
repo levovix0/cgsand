@@ -79,7 +79,7 @@ method init(this: FileTree) =
     - Label.new:
       left = parent.left + 10
       centerY = parent.top + 16
-      text = tr"Files"
+      text = binding: locale[].tr"Files"
       fontSize = 13
       color = binding: colorTheme[].fgMuted
 
@@ -112,7 +112,7 @@ method init(this: FileTree) =
           this.targetY[] = this.targetY[].clamp(0, (this.scrollH[] - this.h[]).max(0))
 
       --- Layout.col:  # the tree, recreated when the root, opened file, folders or language change
-        <--- {update}: root.rootPath[]; root.currentFile[]; root.expandedDirs[]; config.language[]
+        <--- {update}: root.rootPath[]; root.expandedDirs[]; config.language[]
 
         var entries: seq[TreeEntry]
         try:
@@ -123,7 +123,6 @@ method init(this: FileTree) =
         for entryI, entry in entries:
           var entry = entry
           let entryPath = entry.path.absolutePath
-          let isCurrent = root.currentFile[].absolutePath == entryPath
           let indent = entry.depth.float32 * treeIndentStep
 
           - MouseArea.new:
@@ -136,7 +135,7 @@ method init(this: FileTree) =
             - UiRect.new:
               this.fill(parent)
               color = binding:
-                if isCurrent:
+                if root.currentFile[].absolutePath == entryPath:
                   if parent.pressed[]: color_bg_accent_button_pressed[]
                   elif parent.hovered[]: color_bg_accent_button_hovered[]
                   else: color_bg_accent_button[]
@@ -170,7 +169,7 @@ method init(this: FileTree) =
               text = entry.name
               font = font_default.withSize(treeFontSize)
               color = binding:
-                if isCurrent: color_fg_accent[]
+                if root.currentFile[].absolutePath == entryPath: color_fg_accent[]
                 elif parent.pressed[] or parent.hovered[]: color_fg_active[]
                 else: color_fg[]
 

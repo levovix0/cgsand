@@ -406,7 +406,7 @@ method init*(this: DocumentView) =
             if root.scriptOptLevel[] == optNone: optSpeed else: optNone
 
       - Button.new:
-        text = tr"Recompile"
+        text = binding: locale[].tr"Recompile"
         enabled = binding: root.scriptStage[] == Idle
         on this.activated: root.recompileScript()
     
@@ -428,12 +428,12 @@ method init*(this: DocumentView) =
 
 
       - Button.new:
-        text = tr"Reset view"
+        text = binding: locale[].tr"Reset view"
         on this.activated: root.viewport[] = mat4()
 
       - Button.new:
         text = binding:
-          if root.mode3d[]: tr"3D" else: tr"2D"
+          if root.mode3d[]: locale[].tr"3D" else: locale[].tr"2D"
         accent = binding: root.mode3d[]
         on this.activated:
           root.mode3d[] = not root.mode3d[]
@@ -454,7 +454,7 @@ method init*(this: DocumentView) =
           root.scriptStage[] == Idle and root.script[] != nil
 
         text = binding:
-          if root.darkTheme[]: tr"Theme: dark" else: tr"Theme: light"
+          if root.darkTheme[]: locale[].tr"Theme: dark" else: locale[].tr"Theme: light"
         
         on this.activated:
           let cache = root.script[].cache

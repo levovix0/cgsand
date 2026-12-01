@@ -180,7 +180,7 @@ method init*(this: SceneTree) =
     - Label.new:
       left = parent.left + 10
       centerY = parent.top + 16
-      text = tr"Scene"
+      text = binding: locale[].tr"Scene"
       fontSize = 13
       color = binding: colorTheme[].fgMuted
 
@@ -215,8 +215,8 @@ method init*(this: SceneTree) =
           - Label.new:
             left = parent.left + 10
             top = parent.top + 10
-            text =
-              (if root.script[] == nil: tr"Script is not running" else: tr"Scene is empty")
+            text = binding:
+              (if root.script[] == nil: locale[].tr"Script is not running" else: locale[].tr"Scene is empty")
             fontSize = 13
             color = binding: colorTheme[].fgMuted
 
