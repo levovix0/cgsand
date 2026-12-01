@@ -187,6 +187,9 @@ genconfig Config:
 
   ## code editor diagnostics backend: "off", "nimsuggest" or "nimCheck"
   diagnosticsBackend: string = "nimCheck"
+  
+  nimCompiler: string = "nim"
+  nimsuggest: string = "nimsuggest"
 
 
 
@@ -217,6 +220,7 @@ proc getConfigFilePath*(): string =
   return getConfigDir() / "cgsand" / "config.json"
 
 let configFilePath* = getConfigFilePath()
+echo "using config file: ", configFilePath
 
 const editorStatesKey* = "editorStates"
 

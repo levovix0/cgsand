@@ -1,26 +1,4 @@
 {
-  "src/cgsand/lib/tutorial/l1_basics.nim": {
-    "Call `checkLevel()` to check for completion": {
-      "": "Вызовите `checkLevel()` для завершения уровня"
-    },
-    "To move to the next level, replace l1_basics with l2_text": {
-      "": "Для перехода на следующий уровень замените l1_basics на l2_text"
-    },
-    "Create a square on points above": {
-      "": "Создайте квадрат по точкам выше"
-    }
-  },
-  "src/cgsand/lib/tutorial/l2_text.nim": {
-    "Use cycles and check lib strformat": {
-      "": "Используйте циклы и посмотрите библиотеку strformat"
-    },
-    "Call `checkLevel()` to check for completion": {
-      "": "Вызовите `checkLevel()` для завершения уровня"
-    },
-    "Fill the table with coordinates of the centers": {
-      "": "Заполни таблицу координатами центров"
-    }
-  },
   "src/cgsand/gui/code_editor.nim": {
     "Find": {
       "": "Поиск"
@@ -73,6 +51,17 @@
       "": "Сцена пуста"
     }
   },
+  "src/cgsand/lib/tutorial/l1.nim": {
+    "To move to the next level, replace tutorial/l1 with tutorial/l2": {
+      "": "Для перехода на следующий уровень замените tutorial/l1 на tutorial/l2"
+    },
+    "Call `checkLevel()` to check for completion": {
+      "": "Вызовите `checkLevel()` для завершения уровня"
+    },
+    "Create a square on points above": {
+      "": "Создайте квадрат по точкам выше"
+    }
+  },
   "src/cgsand/gui/document_view.nim": {
     "Theme: light": {
       "": "Тема: светлая"
@@ -99,11 +88,11 @@
     }
   },
   "src/cgsand/gui/title_bar.nim": {
-    "Exit": {
-      "": "Выход"
+    "Cancel": {
+      "": "Отмена"
     },
-    "File": {
-      "": "Файл"
+    "About": {
+      "": "О программе"
     },
     "Open": {
       "": "Открыть"
@@ -174,11 +163,11 @@
     "Unable to read file:": {
       "": "Не удалось открыть файл:"
     },
-    "Cancel": {
-      "": "Отмена"
+    "Exit": {
+      "": "Выход"
     },
-    "About": {
-      "": "О программе"
+    "File": {
+      "": "Файл"
     }
   },
   "src/cgsand/gui/hex_editor.nim": {
@@ -216,6 +205,17 @@
       "": "Сохранить"
     }
   },
+  "src/cgsand/lib/tutorial/l2.nim": {
+    "Use cycles and check lib strformat": {
+      "": "Используйте циклы и посмотрите библиотеку strformat"
+    },
+    "Call `checkLevel()` to check for completion": {
+      "": "Вызовите `checkLevel()` для завершения уровня"
+    },
+    "Fill the table with coordinates of the centers": {
+      "": "Заполни таблицу координатами центров"
+    }
+  },
   "src/cgsand/lib/tutorial/levelmap.nim": {
     "Do not import `tutorial` and `tutorial/lXXX_levelname` at the same time!": {
       "": "Не импортируйте одновременно и `tutorial` и `tutorial/lXXX_levelname`!"
@@ -228,8 +228,8 @@
     }
   },
   "src/cgsand/gui/settings.nim": {
-    "Dark": {
-      "": "Тёмная"
+    "Light": {
+      "": "Светлая"
     },
     "nimsuggest": {
       "": "nimsuggest"
@@ -252,11 +252,11 @@
     "Theme": {
       "": "Тема"
     },
-    "Light": {
-      "": "Светлая"
-    },
     "Diagnostics": {
       "": "Диагностика"
+    },
+    "Dark": {
+      "": "Тёмная"
     }
   },
   "src/cgsand/gui/find_replace.nim": {

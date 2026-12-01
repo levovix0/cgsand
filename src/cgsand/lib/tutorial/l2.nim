@@ -15,11 +15,11 @@ echo(p)
 
 
 
-addArrow(point2(3.5,0), v2(1,0),0.4, color(1,0.4,0.4))
-doc.add line(point2(-3.25, 0), point2(3.25, 0)), Thickness(0.05), color(1,0.4,0.4)
+doc.add arrow(point2(3.5, 0), v2(1, 0), 0.4), color(1, 0.4, 0.4)
+doc.add line(point2(-3.25, 0), point2(3.25, 0)), Thickness(0.05), color(1, 0.4, 0.4)
 
-addArrow(point2(0,1.5), v2(0,1),0.4, color(0.4,1,0.4))
-doc.add line(point2(0, -2.25), point2(0, 1.25)), Thickness(0.05), color(0.4,1,0.4)
+doc.add arrow(point2(0, 1.5), v2(0, 1), 0.4), color(0.4, 1, 0.4)
+doc.add line(point2(0, -2.25), point2(0, 1.25)), Thickness(0.05), color(0.4, 1, 0.4)
 
 
 for k in -3..0:
@@ -34,7 +34,7 @@ let id_del = doc.spawn Text "0.5, -1.5":
   PositionAtCenter
   fg_hint
 
-doc.add Text "import sandbox, geom2d, tutorial/l2_text":
+doc.add Text "import sandbox, geom2d, tutorial/l2":
   Position2 point2(0, -3)
   PositionAtBottom
   FontSize 0.25
@@ -96,9 +96,9 @@ proc isLevelSuccess: bool =
 proc checkLevel* =
   doc.despawn(id_del)
   if isLevelSuccess():
-    doc.forEach (Levelgoal, fg: var Foreground):
+    doc.forEach (Levelgoal, fg: var Color):
       fg = fg_success
   else:
-    doc.forEach (Levelgoal, fg: var Foreground):
+    doc.forEach (Levelgoal, fg: var Color):
       fg = fg_failure
 

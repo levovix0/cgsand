@@ -21,13 +21,13 @@ proc extractNimbleVersion(): string =
 
 
 const appVersion* = extractNimbleVersion()
-
-## the MAINTAINERS.txt file is optional; "levovix" is used when it doesn't exist
-const maintainers* =
-  when compiles(staticRead(repoRoot / "MAINTAINERS.txt")):
-    staticRead(repoRoot / "MAINTAINERS.txt").strip()
-  else:
-    "levovix"
+const maintainers* = """
+levovix  xlevovix@gmail.com
+SankaKotik
+Nupox
+Alena-png
+starsashik
+"""
 
 const atlasLockJson = staticRead(repoRoot / "atlas.lock")
 

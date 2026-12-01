@@ -216,14 +216,11 @@ proc nimCheckReader(r: NimCheckRun) {.thread.} =
   r.status.store(1, moRelease)
 
 
-proc startNimCheck*(file: string): NimCheckRun =
+proc startNimCheck*(file: string, nimPath: string): NimCheckRun =
   ## starts `nim check` on the file in a background thread.
   ## Returns nil when nim is not available.
-  let exe = findExe("nim")
-  if exe.len == 0: return nil
-
   let process = startProcess(
-    quoteShell(exe) & " check --colors:off --hints:off " & quoteShell(file),
+    quoteShell(nimPath) & " check --colors:off --hints:off " & quoteShell(file),
     options = {poUsePath, poStdErrToStdOut, poEvalCommand},
   )
 
@@ -279,14 +276,11 @@ proc nimsuggestReader(c: NimsuggestClient) {.thread.} =
   c.status.store(1, moRelease)
 
 
-proc newNimsuggestClient*(projectFile: string): NimsuggestClient =
+proc newNimsuggestClient*(projectFile: string, nimsuggestPath: string): NimsuggestClient =
   ## spawns `nimsuggest --stdin` with the given file as the project.
   ## Returns nil when nimsuggest is not available.
-  let exe = findExe("nimsuggest")
-  if exe.len == 0: return nil
-
   let process = startProcess(
-    quoteShell(exe) & " --stdin " & quoteShell(projectFile),
+    quoteShell(nimsuggestPath) & " --stdin " & quoteShell(projectFile),
     options = {poUsePath, poStdErrToStdOut, poEvalCommand},
   )
 

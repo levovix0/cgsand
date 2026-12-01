@@ -1,7 +1,7 @@
 import std/[os, strformat, dynlib, locks, osproc, streams]
 import pkg/[ecs, vmath, bumpy]
 import pkg/siwin/platforms/any/window
-import ../lib/sandbox
+import ../lib/[sandbox]
 
 
 type
@@ -20,6 +20,7 @@ type
     filename, outfile: string
     compile: bool = true
     optLevel: ScriptOptLevel = optNone
+    compiler: string
 
   TextSizeCb* = proc(text: string, fontSize: float64): Vec2 {.cdecl.}
   EntityBoundsCb* = proc(world: World, eid: EntityId): Bounds2 {.cdecl.}
@@ -140,7 +141,7 @@ proc scriptWorker(info: WorkerArgs) {.thread.} =
         echo getCurrentExceptionMsg() & "\n" & getCurrentException().getStackTrace()
       compilePath = wrapperPath
 
-    let cmdStr = &"nim c --app:lib --noMain {optFlags} -o:{quoteShell(outfile)} -d:script {quoteShell(compilePath)}"
+    let cmdStr = &"{info.compiler} c --app:lib --noMain {optFlags} -o:{quoteShell(outfile)} -d:script {quoteShell(compilePath)}"
     let process = startProcess(cmdStr, options = {poUsePath, poStdErrToStdOut, poEvalCommand})
     let compileExitCode =
       try:
@@ -237,7 +238,8 @@ proc scriptWorker(info: WorkerArgs) {.thread.} =
 proc compileAndRunScript*(
   filename: string, outfile: string = "script",
   existingCache: World = nil, optLevel: ScriptOptLevel = optNone,
-  outputChannel: ptr Channel[string] = nil
+  outputChannel: ptr Channel[string] = nil,
+  compiler: string,
 ): Script =
   new result
   initLock result.lock
@@ -249,11 +251,11 @@ proc compileAndRunScript*(
   result.outputChannel = outputChannel
 
   result.thread.createThread(scriptWorker, WorkerArgs(
-    script: result[].addr, filename: filename, outfile: outfile, optLevel: optLevel,
+    script: result[].addr, filename: filename, outfile: outfile, optLevel: optLevel, compiler: compiler,
   ))
 
 
-proc rerunScript*(script: Script) =
+proc rerunScript*(script: Script, compiler: string) =
   ## Re-execute the already-compiled script .so without recompilation.
   if script.lib == nil: return
   
@@ -265,6 +267,6 @@ proc rerunScript*(script: Script) =
     joinThread script.thread
   
   script.thread.createThread(scriptWorker, WorkerArgs(
-    script: script[].addr, filename: script.filename, outfile: script.outfile,
+    script: script[].addr, filename: script.filename, outfile: script.outfile, compiler: compiler,
     compile: false,
   ))

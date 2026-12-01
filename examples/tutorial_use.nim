@@ -1,1 +1,1 @@
-import sandbox, tutorial/l2_text
+import sandbox, tutorial

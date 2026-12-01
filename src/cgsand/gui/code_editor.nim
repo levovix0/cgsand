@@ -348,7 +348,7 @@ proc updateNimCheckDiagnostics(this: CodeEditorContent) =
       not fileSavesPending():
     this.diagnosticsDirty = false
     this.diagnosticsAwaiting = true
-    this.nimCheckRun = startNimCheck(this.path[].absolutePath)
+    this.nimCheckRun = startNimCheck(this.path[].absolutePath, config.nimCompiler[])
     if this.nimCheckRun == nil:
       this.diagnosticsAwaiting = false
 
@@ -381,9 +381,8 @@ proc updateDiagnostics(this: CodeEditorContent) =
       this.nimsuggestPath = ""
       this.diagnosticsAwaiting = false
 
-    if this.nimsuggest == nil and
-        epochTime() - this.lastNimsuggestStart >= NimsuggestRestartCooldown:
-      this.nimsuggest = newNimsuggestClient(absPath)
+    if this.nimsuggest == nil and epochTime() - this.lastNimsuggestStart >= NimsuggestRestartCooldown:
+      this.nimsuggest = newNimsuggestClient(absPath, config.nimsuggest[])
       this.nimsuggestPath = absPath
       this.lastNimsuggestStart = epochTime()
       if this.nimsuggest == nil:

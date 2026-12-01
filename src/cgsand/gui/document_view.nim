@@ -113,7 +113,7 @@ proc unitsPerPixelCallback(): float {.cdecl.} =
 
 proc rerunScriptCallback() {.cdecl.} =
   if activeDocumentView != nil and activeDocumentView.script[] != nil:
-    rerunScript(activeDocumentView.script[])
+    rerunScript(activeDocumentView.script[], config.nimCompiler[])
 
 scriptProjectionMatrix = projectionMatrixCallback
 scriptViewportMatrix = viewportMatrixCallback
@@ -269,7 +269,14 @@ proc recompileScript*(this: DocumentView) =
     else:
       nil
   this.script{} = nil  # unload current script
-  this.script[] = compileAndRunScript(config.scriptFile[], "build/script", oldCache, this.scriptOptLevel[], this.outputChannel[])
+  this.script[] = compileAndRunScript(
+    config.scriptFile[],
+    "build/script",
+    oldCache,
+    this.scriptOptLevel[],
+    this.outputChannel[],
+    compiler = config.nimCompiler[],
+  )
 
 
 
@@ -460,4 +467,4 @@ method init*(this: DocumentView) =
           let cache = root.script[].cache
           root.darkTheme[] = not cache[DarkTheme]
           cache[DarkTheme] = root.darkTheme[]
-          rerunScript(root.script[])
+          rerunScript(root.script[], config.nimCompiler[])

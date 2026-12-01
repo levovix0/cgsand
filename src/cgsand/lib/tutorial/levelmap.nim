@@ -1,6 +1,6 @@
 {.used.}
 
-import sandbox, geom2d, text
+import sandbox, geom2d
 import ./utils
 
 type
@@ -21,13 +21,13 @@ doc.add Text tr"Do not import `tutorial` and `tutorial/lXXX_levelname` at the sa
   subtitleColor
   FontSize 0.25
 
-doc.add Level(subtitle: "import tutorial/l1_basics", name: tr"Basics", origin: point2(0, 0))
-doc.add Level(subtitle: "import tutorial/l2_text", name: tr"Text", origin: point2(0, 4))
+doc.add Level(subtitle: "import sandbox, geom2d, tutorial/l1", name: tr"Basics", origin: point2(0, 0))
+doc.add Level(subtitle: "import sandbox, geom2d, tutorial/l2", name: tr"Text", origin: point2(0, 4))
 
 
 doc.forEach (l: Level):
-  let name_wh = font_default.withSize(1).typeset(l.name).layoutBounds
-  let subtitle_wh = font_default.withSize(0.5).typeset(l.subtitle).layoutBounds
+  let name_wh = l.name.textSize(1)
+  let subtitle_wh = l.subtitle.textSize(0.5)
 
   let wh = v2(max(name_wh.x, subtitle_wh.x), name_wh.y + subtitle_wh.y) + v2(1, 1)
   let tl = l.origin - wh/2
@@ -47,6 +47,9 @@ doc.forEach (l: Level):
   doc.add line(tl + wh, tl + v2(0, wh.y))
   doc.add line(tl + v2(0, wh.y), tl)
 
+
+proc checkLevel* =
+  discard
 
 
 finishLevel()

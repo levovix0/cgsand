@@ -45,7 +45,7 @@ doc.add Text "point2(1, -1)":
   fg_hint
 
 
-doc.add Text "import sandbox, geom2d, tutorial/l1_basics":
+doc.add Text "import sandbox, geom2d, tutorial/l1":
   Position2 point2(0, -2)
   PositionAtBottom
   FontSize 0.25
@@ -98,7 +98,7 @@ proc checkLevel* =
   if isLevelSuccess():
     doc.forEach (Levelgoal, fg: var Color):
       fg = fg_success
-    doc.add Text tr"To move to the next level, replace l1_basics with l2_text":
+    doc.add Text tr"To move to the next level, replace tutorial/l1 with tutorial/l2":
         Position2 point2(0, -2.5)
         PositionAtBottom
         FontSize 0.25
