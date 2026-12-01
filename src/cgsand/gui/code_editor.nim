@@ -125,6 +125,11 @@ type
     openedFile*: Event[void]
       ## emitted when a file is opened in this editor (used to switch the
       ## editor pane between the code editor and the hex editor)
+    cursorPath*: Property[string]
+      ## file of the primary text cursor, "" when there is none; tracked for
+      ## the scene tree code feedback (see gui/scene_tree.nim), updated on tick
+    cursorLine*: Property[int]
+      ## 1-based line of the primary text cursor, 0 when there is none
 
   CodeEditorFileOpener* = ref object of FileOpener
     editor*: CodeEditor
@@ -870,10 +875,14 @@ proc checkExternalChanges(this: CodeEditorContent) =
 
 
 proc recordCursorState(this: CodeEditorContent) =
-  ## remember the cursor position, so reopening this file restores it
-  let path = this.path[]
-  if path.len == 0 or this.arrangement == nil or this.arrangement.cursors.len == 0: return
+  ## remember the cursor position, so reopening this file restores it, and
+  ## publish the primary cursor location for the scene tree code feedback
   let editor = this.parentCodeEditor()
+  let path = this.path[]
+  if path.len == 0 or this.arrangement == nil or this.arrangement.cursors.len == 0:
+    # nothing readable under the cursor — the scene tree has nothing to follow
+    if editor != nil: editor.cursorPath[] = ""
+    return
   let state = FileEditorState(
     line: this.arrangement.cursors[0].line,
     col: this.arrangement.cursors[0].col,
@@ -883,6 +892,9 @@ proc recordCursorState(this: CodeEditorContent) =
   this.recordedPath = path
   this.recordedState = state
   setEditorState(path, state)
+  if editor != nil:
+    editor.cursorPath[] = path
+    editor.cursorLine[] = state.line + 1
 
 
 proc restoreSavedState(this: CodeEditorContent, state: FileEditorState) =
@@ -1018,11 +1030,14 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
 
       # menu items; enabled state is a property of the menu, so bindings
       # built from it track its changes
+      # (each item claims the default cursor, so the text cursor of the
+      # editor under the menu doesn't show through it)
       - MouseArea.new:
         x = binding: root.menuX[]
         y = binding: root.menuY[]
         w = ContextMenuWidth
         h = ContextMenuItemH
+        cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
 
         - UiRect.new:
           this.fill(parent)
@@ -1034,7 +1049,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         - UiText.new:
           x = 10
           centerY = parent.center
-          text = tr"Cut"
+          text = binding: locale[].tr"Cut"
           font = font_monospace.withSize(12)
           color = binding:
             if root.cutEnabled[]: colorTheme[].sText
@@ -1050,6 +1065,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         y = binding: root.menuY[] + ContextMenuItemH
         w = ContextMenuWidth
         h = ContextMenuItemH
+        cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
 
         - UiRect.new:
           this.fill(parent)
@@ -1061,7 +1077,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         - UiText.new:
           x = 10
           centerY = parent.center
-          text = tr"Copy"
+          text = binding: locale[].tr"Copy"
           font = font_monospace.withSize(12)
           color = binding:
             if root.copyEnabled[]: colorTheme[].sText
@@ -1077,6 +1093,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         y = binding: root.menuY[] + 2 * ContextMenuItemH
         w = ContextMenuWidth
         h = ContextMenuItemH
+        cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
 
         - UiRect.new:
           this.fill(parent)
@@ -1088,7 +1105,7 @@ proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
         - UiText.new:
           x = 10
           centerY = parent.center
-          text = tr"Paste"
+          text = binding: locale[].tr"Paste"
           font = font_monospace.withSize(12)
           color = binding:
             if root.pasteEnabled[]: colorTheme[].sText
@@ -1236,6 +1253,16 @@ proc toggleSelectionMode(this: CodeEditorContent) =
   redraw(this)
 
 
+proc foldableLineAtY(this: CodeEditorContent, y: float32): int =
+  ## index of the visible line whose fold toggle arrow is at local y, -1 if none
+  if this.arrangement == nil: return -1
+  for i, line in this.arrangement.lines:
+    if line.isHidden: continue
+    if y >= line.rect.y and y < line.rect.y + line.rect.h:
+      return if line.foldable: i else: -1
+  return -1
+
+
 method init*(this: CodeEditorContent) =
   procCall this.super.init()
 
@@ -1266,26 +1293,33 @@ method init*(this: CodeEditorContent) =
 
       root.nonFoldedArrowsVisible[] = binding: this.hovered[]
 
+      # hand cursor only over lines that have a clickable fold arrow,
+      # the default cursor over the rest of the bar
+      cursor = binding:
+        if this.hovered[] and root.foldableLineAtY(this.mouseY[]) >= 0:
+          (ref Cursor)(kind: builtin, builtin: BuiltinCursor.pointingHand)
+        else:
+          nil
+
       on this.pressed[] == true:
         setFocus root
 
       on this.clicked:
-        let clickY = this.mouseY[]
-        for i, line in root.arrangement.lines:
-          if line.isHidden: continue
-          if clickY >= line.rect.y and clickY < line.rect.y + line.rect.h:
-            if line.foldable:
-              root.arrangement.toggleFold(i)
-              root.updateHeight()
-              redraw(root)
-            break
+        let i = root.foldableLineAtY(this.mouseY[])
+        if i >= 0:
+          root.arrangement.toggleFold(i)
+          root.updateHeight()
+          redraw(root)
 
     - MouseArea.new:
       this.fillVertical(parent)
       x = binding: root.breakpointBarWidth[] + root.lineNumberBarWidth[] + root.changesBarWidth[] + root.arrowBarWidth[]
       w = binding: parent.w[] - (root.breakpointBarWidth[] + root.lineNumberBarWidth[] + root.changesBarWidth[] + root.arrowBarWidth[])
 
-      allowEventFallthrough = true
+      # NOTE: this area must not set allowEventFallthrough — an area with
+      # fallthrough never "claims" the mouse cursor, so the text cursor
+      # (cursor = BuiltinCursor.text) below would be ignored
+      cursor = BuiltinCursor.text
 
       on this.pressed[] == true:
         setFocus root

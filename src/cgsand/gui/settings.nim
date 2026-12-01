@@ -10,7 +10,7 @@
 ##   proc buildMyPage(page: Uiobj) =
 ##     page.makeLayout:
 ##       - Label.new:
-##         text = tr"Hello"
+##         text = tr"Hello"  # no binding
 ##
 ##   registerSettingsPage "myPage", myPageTitle, buildMyPage
 ##
@@ -66,16 +66,16 @@ proc buildGeneralPage(page: Uiobj) =
       otherTextCanBeEntered = false
       fitOptionsWidth = false
       options = @[tr"System", "English", "Русский"]
-      selectedOption = (case config.language[]
+      selectedOption = case config.language[]
         of "en": 1
         of "ru": 2
-        else: 0)
+        else: 0
 
       on this.optionSelected:
-        config.language[] = (case this.selectedOption[]
+        config.language[] = case this.selectedOption[]
           of 1: "en"
           of 2: "ru"
-          else: "")
+          else: ""
 
     # theme
     - Label.new:
@@ -108,16 +108,16 @@ proc buildGeneralPage(page: Uiobj) =
       otherTextCanBeEntered = false
       fitOptionsWidth = false
       options = @[tr"Off", tr"nimsuggest", tr"nim check"]
-      selectedOption = (case config.diagnosticsBackend[]
+      selectedOption = case config.diagnosticsBackend[]
         of "off": 0
         of "nimCheck": 2
-        else: 1)
+        else: 1
 
       on this.optionSelected:
-        config.diagnosticsBackend[] = (case this.selectedOption[]
+        config.diagnosticsBackend[] = case this.selectedOption[]
           of 0: "off"
           of 2: "nimCheck"
-          else: "nimsuggest")
+          else: "nimsuggest"
 
 
 registerSettingsPage("general", generalPageTitle, buildGeneralPage)

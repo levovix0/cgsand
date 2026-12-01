@@ -194,6 +194,11 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
       if root.editor.content.search.active[]: Visibility.visible
       else: Visibility.collapsed
 
+    # the panel floats over the editor text area; claim the default cursor,
+    # so the text cursor of the editor under the panel doesn't show through
+    # it (the fields and buttons set their own cursors)
+    cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
+
     - UiRect.new:
       this.fill(parent)
       radius = 6
@@ -223,7 +228,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
       left = toggleReplaceBtn.right + PanelGap
       y = PanelPad
       right = caseSensitiveBtn.left - PanelGroupGap
-      placeholder = tr"Find"
+      placeholder = binding: locale[].tr"Find"
       valid = binding:
         not (root.editor.content.search.query[].len > 0 and
             root.editor.content.search.resultsCount[] == 0)
@@ -302,7 +307,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
       left = toggleReplaceBtn.right + PanelGap
       y = PanelPad + PanelRowH + PanelGap
       right = replaceBtn.left - PanelGroupGap
-      placeholder = tr"Replace"
+      placeholder = binding: locale[].tr"Replace"
       visibility = binding:
         if root.replaceRowVisible[]: Visibility.visible
         else: Visibility.collapsed
@@ -316,7 +321,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
     - Button.new as replaceBtn:
       y = binding: PanelPad + PanelRowH + PanelGap + (PanelRowH - this.h[]) / 2
       right = replaceAllBtn.left - PanelBtnGap
-      text = tr"Replace"
+      text = binding: locale[].tr"Replace"
       visibility = binding:
         if root.replaceRowVisible[]: Visibility.visible
         else: Visibility.collapsed
@@ -328,7 +333,7 @@ proc connectFindReplace*(editor: CodeEditor): FindReplacePanel =
     - Button.new as replaceAllBtn:
       y = binding: PanelPad + PanelRowH + PanelGap + (PanelRowH - this.h[]) / 2
       right = parent.right - PanelPad
-      text = tr"All"
+      text = binding: locale[].tr"All"
       visibility = binding:
         if root.replaceRowVisible[]: Visibility.visible
         else: Visibility.collapsed

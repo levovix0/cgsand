@@ -139,7 +139,12 @@ proc setupApp*(win: UiWindow): CgsandApp =
         this.left = binding:
           if config.codeEditorVisible[]:
             (if hexShown[]: app.hexEditor.right else: app.codeEditor.right)
-          else: parent.left
+          else:
+            # with the editor closed, the activity bar and the file/scene tree
+            # are still shown (when enabled), so the document view starts
+            # to the right of them
+            parent.left + (if config.activityBarVisible[]: activityBarWidth else: 0'f32) +
+              app.fileTree.w[] + app.sceneTree.w[]
         this.right = binding:
           if app.terminal.visibility[] == collapsed: parent.right
           else: app.terminal.left
@@ -152,6 +157,11 @@ proc setupApp*(win: UiWindow): CgsandApp =
         top = app.titleBar.bottom
         bottom = parent.bottom
         w = activityBarWidth
+        # hidden by the "View - Activity bar" menu item, together with the
+        # file/scene tree panel
+        visibility = binding:
+          if config.activityBarVisible[]: Visibility.visible
+          else: Visibility.collapsed
 
 
       # todo: use palettes from toscel
@@ -160,15 +170,17 @@ proc setupApp*(win: UiWindow): CgsandApp =
         top = app.titleBar.bottom
         bottom = parent.bottom
         w = binding:
-          (if config.fileTreeVisible[] and config.leftPanelView[] == "files": fileTreePanelWidth else: 0'f32)
+          (if config.activityBarVisible[] and config.fileTreeVisible[] and
+              config.leftPanelView[] == "files": fileTreePanelWidth else: 0'f32)
         visibility = binding:
-          if config.fileTreeVisible[] and config.leftPanelView[] == "files" and
-              config.codeEditorVisible[]:
+          if config.activityBarVisible[] and config.fileTreeVisible[] and
+              config.leftPanelView[] == "files":
             Visibility.visible
           else: Visibility.collapsed
 
         rootPath = getCurrentDir()
         currentFile = binding: config.scriptFile[]
+        expandedDirs = this.currentFile[].parentDir.relativePath(this.rootPath[]).allExpandedDirsTo
 
 
       - SceneTree.new as app.sceneTree:
@@ -176,30 +188,42 @@ proc setupApp*(win: UiWindow): CgsandApp =
         top = app.titleBar.bottom
         bottom = parent.bottom
         w = binding:
-          (if config.fileTreeVisible[] and config.leftPanelView[] == "scene": fileTreePanelWidth else: 0'f32)
+          (if config.activityBarVisible[] and config.fileTreeVisible[] and
+              config.leftPanelView[] == "scene": fileTreePanelWidth else: 0'f32)
         visibility = binding:
-          if config.fileTreeVisible[] and config.leftPanelView[] == "scene" and
-              config.codeEditorVisible[]:
+          if config.activityBarVisible[] and config.fileTreeVisible[] and
+              config.leftPanelView[] == "scene":
             Visibility.visible
           else: Visibility.collapsed
 
         script = binding: app.documentView.script[]
         scriptStage = binding: app.documentView.scriptStage[]
 
+      # the document view highlights the entities selected in the scene tree
+      app.documentView.highlightedEntities[] = binding(app.documentView): app.sceneTree.selected[]
+
 
       - CodeEditor.new as app.codeEditor:
         w = binding: round(
           parent.w[] * config.codeEditorPortion[] /
           (config.codeEditorPortion[] + config.previewPortion[] + config.terminalPortion[])
-        ) - activityBarWidth - app.fileTree.w[] - app.sceneTree.w[]
+        ) - (if config.activityBarVisible[]: activityBarWidth else: 0'f32) -
+          app.fileTree.w[] - app.sceneTree.w[]
         this.left = binding:
-          parent.left + activityBarWidth + app.fileTree.w[] + app.sceneTree.w[]
+          parent.left + (if config.activityBarVisible[]: activityBarWidth else: 0'f32) +
+            app.fileTree.w[] + app.sceneTree.w[]
         this.fillVertical(parent)
         top = app.titleBar.bottom + 24
         bottom = parent.bottom
         visibility = binding:
           if config.codeEditorVisible[] and not hexShown[]: Visibility.visible
           else: Visibility.collapsed
+
+      # the scene tree follows the code editor cursor: the entities generated
+      # by the doc.add statement under the cursor are selected in the tree and
+      # highlighted on the scene
+      app.sceneTree.cursorFile[] = binding(app.codeEditor): app.codeEditor.cursorPath[]
+      app.sceneTree.cursorLine[] = binding(app.codeEditor): app.codeEditor.cursorLine[]
 
 
       - HexEditor.new as app.hexEditor:
@@ -208,9 +232,11 @@ proc setupApp*(win: UiWindow): CgsandApp =
         w = binding: round(
           parent.w[] * config.codeEditorPortion[] /
           (config.codeEditorPortion[] + config.previewPortion[] + config.terminalPortion[])
-        ) - activityBarWidth - app.fileTree.w[] - app.sceneTree.w[]
+        ) - (if config.activityBarVisible[]: activityBarWidth else: 0'f32) -
+          app.fileTree.w[] - app.sceneTree.w[]
         this.left = binding:
-          parent.left + activityBarWidth + app.fileTree.w[] + app.sceneTree.w[]
+          parent.left + (if config.activityBarVisible[]: activityBarWidth else: 0'f32) +
+            app.fileTree.w[] + app.sceneTree.w[]
         this.fillVertical(parent)
         top = app.titleBar.bottom + 24
         bottom = parent.bottom
@@ -295,7 +321,9 @@ proc setupApp*(win: UiWindow): CgsandApp =
         visibility = binding:
           (if config.codeEditorVisible[]: Visibility.visible else: Visibility.collapsed)
         anchorGlobalX = binding:
-          app.codeEditor.globalX[] - activityBarWidth - app.fileTree.w[] - app.sceneTree.w[]
+          app.codeEditor.globalX[] -
+          (if config.activityBarVisible[]: activityBarWidth else: 0'f32) -
+          app.fileTree.w[] - app.sceneTree.w[]
 
         on this.resized:
           config.codeEditorPortion[] = max(e, 0) / contentArea.w[]

@@ -4,7 +4,7 @@ import pkg/sigui/[events, properties, uiobj]
 import pkg/toscel/[colors]
 import ./fonts
 export fonts
-export localize
+export localize except locale
 
 requireLocalesToBeTranslated ("ru", "")
 
@@ -65,6 +65,8 @@ type
       ## fill under all matches of the find/replace search in the code editor
 
     sText*: Color
+
+  WriteJob = tuple[path, text: string]
 
 
 macro genconfig(typename, body: untyped) =
@@ -157,8 +159,13 @@ genconfig Config:
   codeEditorVisible: bool = true
   terminalVisible: bool = true
 
-  ## show the file tree panel to the left of the code editor
+  ## show the file tree panel to the left of the code editor;
+  ## toggled by the activity bar icons, not by the menu item
   fileTreeVisible: bool = true
+
+  ## show the activity bar (the icon column on the far left) together with
+  ## the left panel it controls
+  activityBarVisible: bool = true
 
   ## which view the activity bar shows in the left panel: "files" or "scene"
   leftPanelView: string = "files"
@@ -211,19 +218,80 @@ proc getConfigFilePath*(): string =
 
 let configFilePath* = getConfigFilePath()
 
+const editorStatesKey* = "editorStates"
+
+proc isPortableMode*(): bool =
+  ## config.json near the binary
+  configFilePath == getAppDir() / "config.json"
+
+proc readConfigJson(): JsonNode =
+  try:
+    result = readFile(configFilePath).parseJson
+  except CatchableError:
+    result = newJObject()
+  if result.kind != JObject:
+    result = newJObject()
+
+
+# --- FIFO file write job queue ---
+
+var gWriteChan: Channel[WriteJob]
+var gWriter: Thread[void]
+
+proc writerLoop() {.thread.} =
+  while true:
+    let job = gWriteChan.recv()
+    if job.path.len == 0: break  # stop signal
+    try:
+      createDir(job.path.parentDir)
+      let tmp = job.path & ".tmp"
+      writeFile(tmp, job.text)
+      moveFile(tmp, job.path)  # move the full file after write
+    except CatchableError: discard
+
+gWriteChan.open()
+createThread(gWriter, writerLoop)
+
+proc enqueueWrite*(path, text: string) =
+  ## copies text to the queue
+  gWriteChan.send((path: path, text: text))
+
+proc stopConfigWriter*() =
+  ## waits reads, must be called before application exits
+  gWriteChan.send((path: "", text: ""))
+  joinThread(gWriter)
+
+
+# --- global in-memory config.json (for the main thread) ---
+
+var gConfigRoot = readConfigJson()
+
+proc flushConfigRoot() =
+  enqueueWrite(configFilePath, gConfigRoot.pretty)
+
+proc loadEditorStates*(): JsonNode =
+  if gConfigRoot.hasKey(editorStatesKey): gConfigRoot[editorStatesKey]
+  else: newJObject()
+
+proc setEditorStates*(states: JsonNode) =
+  ## используется только в портативном режиме
+  gConfigRoot[editorStatesKey] = states
+  flushConfigRoot()
+
+proc save*(cfg: Config) =
+  try:
+    # update only the Config keys
+    for k, v in cfg.toJson.parseJson:
+      gConfigRoot[k] = v
+    flushConfigRoot()
+  except: discard
+
 proc loadConfig*: Config =
   if fileExists(configFilePath):
     try:
       fromJson(readFile(configFilePath), Config)
     except: Config()
   else: Config()
-
-proc save*(cfg: Config) =
-  try:
-    createDir(configFilePath.parentDir)
-    writeFile(configFilePath, pretty(cfg.toJson.parseJson))
-  except: discard
-
 
 var config* = loadConfig()
 
@@ -270,6 +338,8 @@ var colorTheme* = darkColorTheme.property
 var configEvents: EventHandler
   ## global event handler for reacting to config property changes
 
+var locale*: Property[LangVar]
+
 
 proc applyLanguage*() =
   ## applies the language selected in the config to the global locale
@@ -277,6 +347,7 @@ proc applyLanguage*() =
     globalLocale[0] = (config.language[], "")
   else:
     globalLocale[0] = systemLocale()
+  locale[] = globalLocale
 
 
 proc applyUiTheme*() =
