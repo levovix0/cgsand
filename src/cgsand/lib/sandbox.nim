@@ -257,6 +257,9 @@ proc excl*[T](arr: var seq[T], v: T) =
   if i != -1: arr.delete i
 
 
+proc `<`*(a, b: EntityId): bool = a.entityGeneration < b.entityGeneration and a.entityIndex < b.entityIndex
+
+
 
 proc factor*(posAt: PositionAt): V2 =
   case posAt

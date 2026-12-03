@@ -176,7 +176,7 @@ proc updateHeight*(this: CodeEditorContent) =
   if this.arrangement == nil:
     this.h[] = 0
     return
-  this.h[] = this.arrangement.visibleHeight()
+  this.h[] = this.arrangement.visibleHeight() + this.parent.parent.h[] - this.font[].size * 2
 
 
 proc pushUndoSnapshot*(this: CodeEditorContent) =
@@ -1285,6 +1285,8 @@ method init*(this: CodeEditorContent) =
     this.recordCursorState()
 
   this.makeLayout:
+    on root.parent.parent.h.changed: root.updateHeight()
+
     - MouseArea.new:
       this.fillVertical(parent)
       x = binding: parent.breakpointBarWidth[] + parent.lineNumberBarWidth[] + parent.changesBarWidth[]
@@ -1325,7 +1327,10 @@ method init*(this: CodeEditorContent) =
         root.wordHighlightSuppressed = false
         for i, line in root.arrangement.lines:
           if line.isHidden: continue
-          if this.mouseY[] >= line.rect.y and this.mouseY[] < line.rect.y + line.rect.h:
+          if (
+            (this.mouseY[] >= line.rect.y and this.mouseY[] < line.rect.y + line.rect.h) or
+            (i == root.arrangement.lines.high and this.mouseY[] >= line.rect.y)
+          ):
             let col = line.posToCol(vec2(this.mouseX[], this.mouseY[] - line.rect.y))
             let append = (root.modifierKeysDown * {Key.lalt, Key.ralt}).len > 0
             let extend = (root.modifierKeysDown * {Key.lshift, Key.rshift}).len > 0
@@ -1492,8 +1497,6 @@ method init*(this: CodeEditor) =
 
       - CodeEditorContent.new as root.content:
         w = binding: parent.w[] - ScrollBarWidth
-
-      verticalScrollOverFit = binding: this.h[] - root.content.font[].size * 2
 
     - MouseArea.new:
       # right clicks anywhere in the editor open the context menu; the text
