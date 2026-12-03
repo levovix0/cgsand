@@ -5,8 +5,12 @@ import pkg/[vmath, bumpy]
 import pkg/sigui/[rendering]
 import ./[unicodeutils, arrangements]
 
+type
+  SelectionBounds* = tuple[sl, sc, el, ec: int]
+    ## startLine, startCol, endLine, endCol
 
-proc selectionBounds*(c: CursorPos, mode: SelectionMode): tuple[sl, sc, el, ec: int] =
+
+proc selectionBounds*(c: CursorPos, mode: SelectionMode): SelectionBounds =
   if not c.hasSelection: return (c.line, c.col, c.line, c.col)
   case mode
   of LineSelection:
@@ -194,11 +198,8 @@ proc selectLinesToPos*(arrangement: CodeArrangement, cursorI: int, mouseXy: Vec2
       arrangement.setSelection(cursorI, lineI, 0, line, arrangement.lines[line].runes.len)
 
 
-proc selectedText*(arr: CodeArrangement, cursorI: int): string =
-  let cursor = arr.cursors[cursorI]
-  if not cursor.hasSelection: return
-
-  let (sl, sc, el, ec) = selectionBounds(cursor, arr.selectionMode)
+proc selectedText*(arr: CodeArrangement, selr: SelectionBounds): string =
+  let (sl, sc, el, ec) = selr
 
   template addSlice(lineI, firstCol, lastCol: int) =
     let line = arr.lines[lineI].runes
@@ -221,6 +222,11 @@ proc selectedText*(arr: CodeArrangement, cursorI: int): string =
     for lineI in sl..el:
       if lineI != sl: result.add '\n'
       addSlice(lineI, sc, ec)
+
+proc selectedText*(arr: CodeArrangement, cursorI: int): string =
+  let cursor = arr.cursors[cursorI]
+  if not cursor.hasSelection: return
+  arr.selectedText(selectionBounds(cursor, arr.selectionMode))
 
 
 proc selectedText*(arr: CodeArrangement): string =

@@ -1159,6 +1159,7 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
     if e.pressed and not signal.handled and currentFocus[] == this and this.arrangement != nil:
       let shift = (this.modifierKeysDown * {Key.lshift, Key.rshift}).len > 0
       let ctrl = (this.modifierKeysDown * {Key.lcontrol, Key.rcontrol}).len > 0
+      let alt = (this.modifierKeysDown * {Key.lalt, Key.ralt}).len > 0
       
       case e.key
       of Key.left:
@@ -1168,10 +1169,16 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
         navigate this: this.arrangement.moveCursorRight(extend = shift, nextWord = ctrl)
 
       of Key.up:
-        navigate this: this.arrangement.moveCursorUp(extend = shift)
+        if alt:
+          edit this: this.arrangement.moveLinesUp()
+        else:
+          navigate this: this.arrangement.moveCursorUp(extend = shift)
 
       of Key.down:
-        navigate this: this.arrangement.moveCursorDown(extend = shift)
+        if alt:
+          edit this: this.arrangement.moveLinesDown()
+        else:
+          navigate this: this.arrangement.moveCursorDown(extend = shift)
 
       of Key.home:
         navigate this: this.arrangement.moveCursorHome(extend = shift)

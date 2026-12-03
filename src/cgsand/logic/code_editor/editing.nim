@@ -99,6 +99,11 @@ proc duplicateSelectionsOrLines*(arr: CodeArrangement) =
   arr.collapseDuplicatedCursors()
 
 
+proc joinLineWithNext*(arr: CodeArrangement, line: int) =
+  if line < 0 or line >= arr.lines.len - 1: return
+  arr.deleteAt(line, arr.lines[line].runes.len, line + 1, 0)
+
+
 proc deleteBack*(arr: CodeArrangement) =
   ## Backspace: delete char before cursor or selection.
   for cursorI in arr.sortedCursorIndices():
@@ -108,7 +113,7 @@ proc deleteBack*(arr: CodeArrangement) =
     elif c.col > 0:
       arr.deleteAt(c.line, c.col - 1, c.line, c.col)
     elif c.line > 0:
-      arr.deleteAt(c.line - 1, arr.lines[c.line - 1].runes.len, c.line, 0)
+      arr.joinLineWithNext(c.line - 1)
   arr.collapseDuplicatedCursors()
 
 
@@ -154,11 +159,42 @@ proc allSelectedLineNumbers(arr: CodeArrangement): seq[int] =
 
 proc indent*(arr: CodeArrangement) =
   for lineI in arr.allSelectedLineNumbers:
-    arr.insertAt(lineI, 0, "  ".toRunes)  # todo: use indentation space count
+    arr.insertAt(lineI, 0, " ".repeat(arr.indentationSpaces).toRunes)
   arr.collapseDuplicatedCursors()
 
 proc dedent*(arr: CodeArrangement) =
   for lineI in arr.allSelectedLineNumbers:
-    let toRemove = min(arr.lines[lineI].indent, 2)  # todo: use indentation space count
+    let toRemove = min(arr.lines[lineI].indent, arr.indentationSpaces)
     arr.deleteAt(lineI, 0, lineI, toRemove)
   arr.collapseDuplicatedCursors()
+
+
+
+proc moveLinesUp*(arr: CodeArrangement, selr: SelectionBounds) =
+  if selr.sl <= 0: return
+  let lineI = selr.sl-1
+  let line = arr.selectedText((lineI, 0, lineI, arr.lines[lineI].runes.len))
+  arr.deleteAt(lineI, 0, lineI, arr.lines[lineI].runes.len)
+  arr.joinLineWithNext(lineI)
+  # selr.sc and selr.sl now is offset by one line down
+  arr.insertAt(selr.el, 0, (line & "\n").toRunes)
+
+proc moveLinesDown*(arr: CodeArrangement, selr: SelectionBounds) =
+  if selr.sl <= 0: return
+  let lineI = selr.el+1
+  let line = arr.selectedText((lineI, 0, lineI, arr.lines[lineI].runes.len))
+  arr.deleteAt(lineI, 0, lineI, arr.lines[lineI].runes.len)
+  arr.joinLineWithNext(lineI)
+  arr.insertAt(selr.sl, 0, (line & "\n").toRunes)
+
+
+proc moveLinesUp*(arr: CodeArrangement) =
+  for cursorI in arr.sortedCursorIndices().reversed:
+    let selr = arr.cursors[cursorI].selectionBounds(arr.selectionMode)
+    moveLinesUp(arr, selr)
+
+proc moveLinesDown*(arr: CodeArrangement) =
+  for cursorI in arr.sortedCursorIndices():
+    let selr = arr.cursors[cursorI].selectionBounds(arr.selectionMode)
+    moveLinesDown(arr, selr)
+

@@ -71,6 +71,7 @@ type
 
     # changed since last finishEdit
     changed_minLine*: int
+    indentationSpaces*: int = 2
 
   CodeArrangementSnapshot* = object
     text*: string
