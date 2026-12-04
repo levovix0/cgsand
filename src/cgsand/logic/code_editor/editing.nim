@@ -132,6 +132,50 @@ proc deleteForward*(arr: CodeArrangement) =
   arr.collapseDuplicatedCursors()
 
 
+proc deleteLines*(arr: CodeArrangement) =
+  ## Shift+Delete: delete the line under each cursor, or the lines spanned by each selection.
+  ## Cursors keep their column on the line that takes the deleted line's place.
+  var ranges: seq[tuple[sl, el: int]]
+  for cursorI in arr.sortedCursorIndices():
+    let c = arr.cursors[cursorI]
+    if c.hasSelection:
+      let (sl, _, el, ec) = selectionBounds(c, arr.selectionMode)
+      # a selection ending at column 0 spans no part of line el
+      ranges.add (sl, if ec == 0 and el > sl: el - 1 else: el)
+    else:
+      ranges.add (c.line, c.line)
+
+  ranges.sort SortOrder.Ascending
+  var merged: seq[tuple[sl, el: int]]
+  for r in ranges:
+    if merged.len > 0 and r.sl <= merged[^1].el + 1:
+      merged[^1].el = max(merged[^1].el, r.el)
+    else:
+      merged.add r
+
+  # bottom-up, so the line numbers of the ranges above stay valid
+  for i in countdown(merged.high, 0):
+    let (sl, el) = merged[i]
+    if el < arr.lines.high:
+      arr.deleteAt(sl, 0, el + 1, 0)
+    elif sl > 0:
+      # also remove the newline before the last line, so none is left behind
+      arr.deleteAt(sl - 1, arr.lines[sl - 1].runes.len, el, arr.lines[el].runes.len)
+    else:
+      # the only line in the file: keep one empty line behind
+      arr.deleteAt(0, 0, el, arr.lines[el].runes.len)
+
+  # deleteAt can leave a cursor column past the end of the shortened line
+  for i in 0 ..< arr.cursors.len:
+    var c = arr.cursors[i]
+    c.line = c.line.clamp(0, arr.lines.high)
+    c.col = c.col.clamp(0, arr.lines[c.line].runes.len)
+    c.hasSelection = false
+    c.snapCol = c.col
+    arr.cursors[i] = c
+  arr.collapseDuplicatedCursors()
+
+
 proc insertNewline*(arr: CodeArrangement) =
   ## Enter: split current line at cursor, auto-indent to match current line.
   for cursorI in arr.sortedCursorIndices():

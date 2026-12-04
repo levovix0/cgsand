@@ -1190,7 +1190,10 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
         edit this: deleteBack(this.arrangement)
 
       of Key.del:
-        edit this: deleteForward(this.arrangement)
+        if shift:
+          edit this: this.arrangement.deleteLines()
+        else:
+          edit this: deleteForward(this.arrangement)
 
       of Key.enter:
         edit this: insertNewline(this.arrangement)
