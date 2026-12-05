@@ -1,4 +1,4 @@
-import std/[unicode, streams]
+import std/[unicode, streams, strutils, math]
 import pkg/[chroma]
 import pkg/sigui/properties
 import ../[configuration]
@@ -21,6 +21,7 @@ type
     sStringLit
     sCharLit
     sNumberLit
+    sColorLit
     sError
 
     sStringLitEscape
@@ -56,6 +57,8 @@ proc color*(sk: CodeKind): Color =
     colorTheme[].sStringLitEscape
   of sNumberLit:
     colorTheme[].sNumberLit
+  of sColorLit:
+    colorTheme[].sStringLit
   of sFunction:
     colorTheme[].sFunction
   of sComment:
@@ -376,7 +379,17 @@ proc parseNimCode*(s: openArray[Rune], state: NimParseState, len = 100): tuple[s
     let r = peek()
     if r.isAlpha:                  ident
     elif r == rune"'":             chr
-    elif r == rune"#":             comment
+    elif r == rune"#":
+      var hexLen = 0
+      while hexLen < 8 and exist(hexLen + 1) and
+          peek(hexLen + 1) in "0123456789abcdefABCDEF".runes:
+        inc hexLen
+      if hexLen in {3, 4, 6, 8} and
+          not (exist(hexLen + 1) and
+              (peek(hexLen + 1).isAlpha or peek(hexLen + 1) in "0123456789_".runes)):
+        add sColorLit, hexLen + 1
+      else:
+        comment
     elif r in "0123456789".runes:  number
     
     elif r == "\"".rune and peek(1) == r and peek(2) == r:
@@ -395,6 +408,44 @@ proc parseNimCode*(s: openArray[Rune], state: NimParseState, len = 100): tuple[s
   for _ in 1..len:
     if result.state.pos > s.high: return
     s.parseNext(result.state, result.segments)
+
+
+proc parseColorLiteral*(text: string): Color =
+  ## parses a "#rgb"/"#rgba"/"#rrggbb"/"#rrggbbaa" color literal;
+  ## raises ValueError if the text is not one of those
+  if text.len == 0 or text[0] != '#':
+    raise newException(ValueError, "not a color literal")
+  let hex = text[1 .. ^1]
+
+  proc hexVal(c: char): int =
+    if c in {'0'..'9'}: ord(c) - ord('0')
+    elif c.toUpperAscii in {'A'..'F'}: ord(c.toUpperAscii) - ord('A') + 10
+    else: raise newException(ValueError, "invalid hex digit in color")
+
+  case hex.len
+  of 3, 4:
+    var ch: array[3, float32]
+    for i in 0 ..< 3:
+      ch[i] = hexVal(hex[i]).float32 / 15
+    let a = if hex.len == 4: hexVal(hex[3]).float32 / 15 else: 1'f32
+    color(ch[0], ch[1], ch[2], a)
+  of 6, 8:
+    var ch: array[3, float32]
+    for i in 0 ..< 3:
+      ch[i] = (hexVal(hex[2*i]) * 16 + hexVal(hex[2*i + 1])).float32 / 255
+    let a = if hex.len == 8: (hexVal(hex[6]) * 16 + hexVal(hex[7])).float32 / 255 else: 1'f32
+    color(ch[0], ch[1], ch[2], a)
+  else:
+    raise newException(ValueError, "invalid color literal length")
+
+
+proc formatColorHex*(c: Color, withAlpha = false): string =
+  ## formats a color as "#rrggbb" (or "#rrggbbaa" with withAlpha)
+  proc hexByte(v: float32): string =
+    toHex uint8(clamp(round(v * 255), 0'f32, 255'f32).int)
+  result = ("#" & hexByte(c.r) & hexByte(c.g) & hexByte(c.b)).toLowerAscii
+  if withAlpha:
+    result.add hexByte(c.a).toLowerAscii
 
 
 proc nextLineParseState*(state: NimParseState): NimParseState =

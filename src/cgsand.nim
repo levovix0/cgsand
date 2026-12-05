@@ -3,7 +3,7 @@ import pkg/[ecs]
 import pkg/siwin
 import pkg/sigui/[uibase, window, mouseArea, animations, windowCreation]
 import pkg/toscel/dialogs
-import ./cgsand/gui/[code_editor, hex_editor, document_view, title_bar, terminal, splitter, breadcrumbs, file_tree, scene_tree, activity_bar, settings, find_replace]
+import ./cgsand/gui/[code_editor, hex_editor, document_view, title_bar, terminal, splitter, breadcrumbs, file_tree, scene_tree, activity_bar, settings, find_replace, color_picker]
 import ./cgsand/logic/[configuration, scripts, file_openers, shortcuts]
 import ./cgsand/logic/world_view/[renderer]
 
@@ -28,6 +28,7 @@ type
     codeEditor*: CodeEditor
     hexEditor*: HexEditor
     findPanel*: FindReplacePanel
+    colorPicker*: ColorPickerPopup
     fileTree*: FileTree
     sceneTree*: SceneTree
     activityBar*: ActivityBar
@@ -375,6 +376,10 @@ proc setupApp*(win: UiWindow): CgsandApp =
     # find & replace panel for the code editor, reacts to the editor
     # Ctrl+F / Ctrl+H / F3 / Shift+F3 shortcuts
     app.findPanel = connectFindReplace(app.codeEditor)
+
+    # color editor popup for the code editor, opened by clicking a color
+    # literal swatch (#rrggbb) in the code
+    app.colorPicker = connectColorPicker(app.codeEditor.content)
 
 
     # the startup file (the current script) goes through the opener chain too,

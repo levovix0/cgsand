@@ -1,4 +1,4 @@
-import std/[sets, os, strutils, times]
+import std/[sets, os, strutils, times, unicode]
 import pkg/[vmath, chroma]
 import pkg/toscel/[focus]
 import pkg/sigui/[uibase, events, scrollArea, mouseArea]
@@ -62,6 +62,10 @@ type
     arrowBarWidth*: Property[float32] = 20'f32.property
 
     path*: Property[string]   ## path to save on disk (if empty, read-only/no_file)
+
+    colorPickerRequested*: Event[tuple[lineI, startCol, endCol: int, globalPos: Vec2]]
+      ## a color literal swatch was clicked; the color editor popup (gui/color_picker.nim)
+      ## opens for the rune range [startCol, endCol) of the line
 
     nonFoldedArrowsVisible: Property[bool]
 
@@ -255,6 +259,59 @@ proc recomputeSearch*(this: CodeEditorContent) =
   this.search.status[] =
     if status.len > 0: status
     else: $(newCurrentI + 1) & "/" & $matches.len
+
+
+proc colorLiteralRuns*(line: CodeArrangementLine): seq[tuple[startCol, endCol: int]] =
+  ## rune ranges of all "#rrggbb"-style color literals on the line
+  var col = 0
+  while col < line.kinds.len:
+    if line.kinds[col] == sColorLit:
+      let startCol = col
+      while col < line.kinds.len and line.kinds[col] == sColorLit:
+        inc col
+      result.add (startCol, col)
+    else:
+      inc col
+
+
+proc colorSwatchRect*(line: CodeArrangementLine, font: Font, startCol: int): Rect =
+  ## rect of the color swatch drawn over a literal, in line-local coordinates
+  let lineH = font.lineHeightPixels
+  let size = lineH * 0.72
+  let r = line.arrangement.selectionRects[startCol]
+  rect(r.x, line.rect.y + r.y + (lineH - size) / 2, size, size)
+
+
+proc drawColorSwatches*(this: CodeEditorContent, ctx: DrawContext, line: CodeArrangementLine) =
+  ## VS Code-style color squares drawn over "#rrggbb" literals
+  for run in line.colorLiteralRuns():
+    let text = $line.runes[run.startCol ..< run.endCol]
+    var c: Color
+    try:
+      c = parseColorLiteral(text)
+    except ValueError:
+      continue
+    let r = colorSwatchRect(line, this.font[], run.startCol)
+    let globalR = rect(this.globalXy + r.xy, r.wh)
+    ctx.fillRect(globalR, c, radius = 2)
+    # a dark or light rim, so the swatch is visible on any background
+    let rim =
+      if 0.299'f32 * c.r + 0.587'f32 * c.g + 0.114'f32 * c.b > 0.6:
+        color(0'f32, 0'f32, 0'f32, 0.45)
+      else:
+        color(1'f32, 1'f32, 1'f32, 0.45)
+    ctx.drawRect(globalR, rim, thickness = 1, radius = 2)
+
+
+proc swatchHitAt*(line: CodeArrangementLine, font: Font, localPos: Vec2): int =
+  ## index into `colorLiteralRuns(line)` of the run whose swatch contains the
+  ## line-local position, -1 when the position is not on a swatch
+  for runI, run in line.colorLiteralRuns():
+    let r = colorSwatchRect(line, font, run.startCol)
+    if localPos.x >= r.x and localPos.x < r.x + r.w and
+        localPos.y >= r.y and localPos.y < r.y + r.h:
+      return runI
+  return -1
 
 
 proc closeSearch*(this: CodeEditorContent) =
@@ -661,6 +718,8 @@ method drawInner*(this: CodeEditorContent, ctx: DrawContext) =
       line.arrangement,
       line.kinds,
     )
+
+    this.drawColorSwatches(ctx, line)
 
     # compiler diagnostics: a mark in the left gutter, a squiggle underline
     # and the message text at the end of the line
@@ -1344,6 +1403,18 @@ method init*(this: CodeEditorContent) =
             let col = line.posToCol(vec2(this.mouseX[], this.mouseY[] - line.rect.y))
             let append = (root.modifierKeysDown * {Key.lalt, Key.ralt}).len > 0
             let extend = (root.modifierKeysDown * {Key.lshift, Key.rshift}).len > 0
+
+            # a click on a color literal swatch opens the color editor popup
+            # instead of an ordinary cursor placement
+            let swatchRunI = swatchHitAt(
+              line, root.font[], vec2(this.mouseX[], this.mouseY[] - line.rect.y))
+            if swatchRunI >= 0 and not append and not extend:
+              let run = line.colorLiteralRuns()[swatchRunI]
+              root.arrangement.setCursorPos(i, run.startCol)
+              root.colorPickerRequested.emit((
+                i, run.startCol, run.endCol, this.globalXy + this.mouseXy[]))
+              redraw(root)
+              break
 
             let clickPos = this.mouseXy[]
             let now = epochTime()
