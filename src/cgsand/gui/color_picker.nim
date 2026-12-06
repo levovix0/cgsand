@@ -267,6 +267,8 @@ method init*(this: ColorPickerPopup) =
       on this.moved:
         if this.pressed[]:
           root.applySv(this.mouseX[] / this.w[], 1 - this.mouseY[] / this.h[])
+      on this.pressed[] == true:
+        root.applySv(this.mouseX[] / this.w[], 1 - this.mouseY[] / this.h[])
 
     - ColorPickArea(popup: root) as hueRect:
       this.fillVertical(svRect)
@@ -277,6 +279,8 @@ method init*(this: ColorPickerPopup) =
       on this.moved:
         if this.pressed[]:
           root.applyHue(this.mouseY[] / this.h[])
+      on this.pressed[] == true:
+        root.applyHue(this.mouseY[] / this.h[])
 
     - ColorPickArea(popup: root):
       this.fillVertical(svRect)
@@ -287,6 +291,8 @@ method init*(this: ColorPickerPopup) =
       on this.moved:
         if this.pressed[]:
           root.applyAlpha(1 - this.mouseY[] / this.h[])
+      on this.pressed[] == true:
+        root.applyAlpha(1 - this.mouseY[] / this.h[])
 
     - UiRect() as previewColor:
       # preview of the edited color
