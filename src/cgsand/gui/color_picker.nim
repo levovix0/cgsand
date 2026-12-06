@@ -12,15 +12,15 @@ type
   HueBar* = ref object of ShaderIcon
   AlphaBar* = ref object of ShaderIcon
 
-  ColorPickAreaKind = enum
+  ColorPickAreaKind* = enum
     saturation_value
     hue
     alpha
 
-  ColorPickArea = ref object of MouseArea
+  ColorPickArea* = ref object of MouseArea
     ## an interactive area of the color picker popup: saturation/value square and hue/alpha bar
     popup: ColorPickerPopup
-    pickKind: /ColorPickAreaKind
+    pickKind*: /ColorPickAreaKind
 
   ColorPickerPopup* = ref object of MouseArea
     ## VS Code-style color editor popup, opened by clicking a color literal swatch in the code editor (gui/code_editor.nim).

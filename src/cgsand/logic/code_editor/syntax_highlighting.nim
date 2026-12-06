@@ -21,7 +21,6 @@ type
     sStringLit
     sCharLit
     sNumberLit
-    sColorLit
     sError
 
     sStringLitEscape
@@ -57,8 +56,6 @@ proc color*(sk: CodeKind): Color =
     colorTheme[].sStringLitEscape
   of sNumberLit:
     colorTheme[].sNumberLit
-  of sColorLit:
-    colorTheme[].sStringLit
   of sFunction:
     colorTheme[].sFunction
   of sComment:
@@ -379,17 +376,7 @@ proc parseNimCode*(s: openArray[Rune], state: NimParseState, len = 100): tuple[s
     let r = peek()
     if r.isAlpha:                  ident
     elif r == rune"'":             chr
-    elif r == rune"#":
-      var hexLen = 0
-      while hexLen < 8 and exist(hexLen + 1) and
-          peek(hexLen + 1) in "0123456789abcdefABCDEF".runes:
-        inc hexLen
-      if hexLen in {3, 4, 6, 8} and
-          not (exist(hexLen + 1) and
-              (peek(hexLen + 1).isAlpha or peek(hexLen + 1) in "0123456789_".runes)):
-        add sColorLit, hexLen + 1
-      else:
-        comment
+    elif r == rune"#":             comment
     elif r in "0123456789".runes:  number
     
     elif r == "\"".rune and peek(1) == r and peek(2) == r:
@@ -408,6 +395,36 @@ proc parseNimCode*(s: openArray[Rune], state: NimParseState, len = 100): tuple[s
   for _ in 1..len:
     if result.state.pos > s.high: return
     s.parseNext(result.state, result.segments)
+
+
+const colorLiteralHexDigits = static("0123456789abcdefABCDEF".toRunes)
+const colorLiteralTrailing = static("0123456789_".toRunes)
+
+proc colorLiteralLenAt*(s: openArray[Rune], i: int): int =
+  ## rune length of a "#rgb"/"#rgba"/"#rrggbb"/"#rrggbbaa" literal starting
+  ## at rune `i`, 0 when there is none; independent of the syntax parser,
+  ## so colors are found post-factum everywhere, including inside strings
+  if i < 0 or i >= s.len or s[i] != Rune('#'): return
+  var hexLen = 0
+  while hexLen < 8 and i + 1 + hexLen < s.len and
+      s[i + 1 + hexLen] in colorLiteralHexDigits:
+    inc hexLen
+  if hexLen in {3, 4, 6, 8} and
+      not (i + 1 + hexLen < s.len and
+          (s[i + 1 + hexLen].isAlpha or s[i + 1 + hexLen] in colorLiteralTrailing)):
+    result = hexLen + 1
+
+
+proc findColorLiterals*(s: openArray[Rune]): seq[tuple[startCol, len: int]] =
+  ## rune ranges of all color literals on the line, including inside strings and comments
+  var i = 0
+  while i < s.len:
+    let l = colorLiteralLenAt(s, i)
+    if l > 0:
+      result.add (i, l)
+      inc i, l
+    else:
+      inc i
 
 
 proc parseColorLiteral*(text: string): Color =

@@ -1,4 +1,4 @@
-import std/[sets, os, strutils, times, unicode]
+import std/[sets, os, strutils, times]
 import pkg/[vmath, chroma]
 import pkg/toscel/[focus]
 import pkg/sigui/[uibase, events, scrollArea, mouseArea]
@@ -261,56 +261,39 @@ proc recomputeSearch*(this: CodeEditorContent) =
     else: $(newCurrentI + 1) & "/" & $matches.len
 
 
-proc colorLiteralRuns*(line: CodeArrangementLine): seq[tuple[startCol, endCol: int]] =
-  ## rune ranges of all "#rrggbb"-style color literals on the line
-  var col = 0
-  while col < line.kinds.len:
-    if line.kinds[col] == sColorLit:
-      let startCol = col
-      while col < line.kinds.len and line.kinds[col] == sColorLit:
-        inc col
-      result.add (startCol, col)
-    else:
-      inc col
-
-
-proc colorSwatchRect*(line: CodeArrangementLine, font: Font, startCol: int): Rect =
-  ## rect of the color swatch drawn over a literal, in line-local coordinates
+proc inlaySwatchRect*(line: CodeArrangementLine, font: Font, hint: InlayHint): Rect =
+  ## rect of a color-swatch inlay hint, local to the line
+  ## (x relative to the text start, y relative to the line top)
   let lineH = font.lineHeightPixels
-  let size = lineH * 0.72
-  let r = line.arrangement.selectionRects[startCol]
-  rect(r.x, line.rect.y + r.y + (lineH - size) / 2, size, size)
+  let size = inlaySwatchSize(font)
+  let r = line.arrangement.selectionRects[hint.col]
+  rect(max(r.x - hint.inlayWidth(font), 0'f32), r.y + (lineH - size) / 2, size, size)
 
 
-proc drawColorSwatches*(this: CodeEditorContent, ctx: DrawContext, line: CodeArrangementLine) =
-  ## VS Code-style color squares drawn over "#rrggbb" literals
-  for run in line.colorLiteralRuns():
-    let text = $line.runes[run.startCol ..< run.endCol]
-    var c: Color
-    try:
-      c = parseColorLiteral(text)
-    except ValueError:
-      continue
-    let r = colorSwatchRect(line, this.font[], run.startCol)
-    let globalR = rect(this.globalXy + r.xy, r.wh)
-    ctx.fillRect(globalR, c, radius = 2)
+proc drawInlayHints*(this: CodeEditorContent, ctx: DrawContext, line: CodeArrangementLine) =
+  for hint in line.inlayHints:
+    if hint.kind != ihColorSwatch: continue
+    let r = inlaySwatchRect(line, this.font[], hint)
+    let globalR = rect(this.globalXy + vec2(this.textOffsetX + r.x, line.rect.y + r.y), r.wh)
+    ctx.fillRect(globalR, hint.color, radius = 3)
     # a dark or light rim, so the swatch is visible on any background
     let rim =
-      if 0.299'f32 * c.r + 0.587'f32 * c.g + 0.114'f32 * c.b > 0.6:
+      if 0.299'f32 * hint.color.r + 0.587'f32 * hint.color.g + 0.114'f32 * hint.color.b > 0.6:
         color(0'f32, 0'f32, 0'f32, 0.45)
       else:
         color(1'f32, 1'f32, 1'f32, 0.45)
     ctx.drawRect(globalR, rim, thickness = 1, radius = 2)
 
 
-proc swatchHitAt*(line: CodeArrangementLine, font: Font, localPos: Vec2): int =
-  ## index into `colorLiteralRuns(line)` of the run whose swatch contains the
-  ## line-local position, -1 when the position is not on a swatch
-  for runI, run in line.colorLiteralRuns():
-    let r = colorSwatchRect(line, font, run.startCol)
+proc inlaySwatchAt*(line: CodeArrangementLine, font: Font, localPos: Vec2): int =
+  ## index into line.inlayHints of the color swatch containing the line-local
+  ## position, -1 when the position is not on a swatch
+  for hintI, hint in line.inlayHints:
+    if hint.kind != ihColorSwatch: continue
+    let r = inlaySwatchRect(line, font, hint)
     if localPos.x >= r.x and localPos.x < r.x + r.w and
         localPos.y >= r.y and localPos.y < r.y + r.h:
-      return runI
+      return hintI
   return -1
 
 
@@ -719,7 +702,7 @@ method drawInner*(this: CodeEditorContent, ctx: DrawContext) =
       line.kinds,
     )
 
-    this.drawColorSwatches(ctx, line)
+    this.drawInlayHints(ctx, line)
 
     # compiler diagnostics: a mark in the left gutter, a squiggle underline
     # and the message text at the end of the line
@@ -1404,15 +1387,13 @@ method init*(this: CodeEditorContent) =
             let append = (root.modifierKeysDown * {Key.lalt, Key.ralt}).len > 0
             let extend = (root.modifierKeysDown * {Key.lshift, Key.rshift}).len > 0
 
-            # a click on a color literal swatch opens the color editor popup
+            # a click on a color inlay swatch opens the color editor popup
             # instead of an ordinary cursor placement
-            let swatchRunI = swatchHitAt(
-              line, root.font[], vec2(this.mouseX[], this.mouseY[] - line.rect.y))
-            if swatchRunI >= 0 and not append and not extend:
-              let run = line.colorLiteralRuns()[swatchRunI]
-              root.arrangement.setCursorPos(i, run.startCol)
-              root.colorPickerRequested.emit((
-                i, run.startCol, run.endCol, this.globalXy + this.mouseXy[]))
+            let swatchHintI = inlaySwatchAt(line, root.font[], vec2(this.mouseX[], this.mouseY[] - line.rect.y))
+            if swatchHintI >= 0 and not append and not extend:
+              let hint = line.inlayHints[swatchHintI]
+              root.arrangement.setCursorPos(i, hint.col)
+              root.colorPickerRequested.emit((i, hint.col, hint.col + hint.len, this.globalXy + this.mouseXy[]))
               redraw(root)
               break
 

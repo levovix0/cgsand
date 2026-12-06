@@ -1,5 +1,5 @@
 import std/[unicode, sequtils, sets, strutils, algorithm]
-import pkg/[vmath, bumpy]
+import pkg/[vmath, bumpy, chroma]
 import pkg/sigui/[rendering]
 import ./[syntax_highlighting]
 
@@ -9,6 +9,19 @@ type
     LineSelection
     BlockSelection
 
+
+  InlayHintKind* = enum
+    ihColorSwatch
+      ## a square of the literal's color, drawn before a "#rrggbb"-style color literal
+
+  InlayHint* = object
+    col*: int
+      ## rune column before which the hint reserves horizontal space
+    len*: int
+      ## rune length of the code fragment the hint annotates
+    kind*: InlayHintKind
+    color*: Color
+      ## ihColorSwatch: the color of the annotated literal
 
   CodeArrangementLine* = ref object
     rect*: Rect
@@ -41,6 +54,10 @@ type
     parseEndState*: NimParseState
       ## parse state at end of this line
       ## used to derive next line's start state for incremental highlighting
+
+    inlayHints*: seq[InlayHint]
+      ## inline hints reserving space inside the line (e.g. color swatches),
+      ## recalculated on updateInlayHints
 
 
   CursorPos* = object
@@ -84,6 +101,36 @@ type
 proc lineHeightPixels*(font: Font): float32 =
   font.size * ((font.typeface.ascent / font.typeface.scale) + max(font.typeface.lineGap / font.typeface.scale, 0.25))
 
+
+proc inlaySwatchSize*(font: Font): float32 =
+  ## side of the color swatch square
+  font.lineHeightPixels * 0.72'f32
+
+
+proc inlayWidth*(hint: InlayHint, font: Font): float32 =
+  ## horizontal space the hint reserves before hint.col
+  case hint.kind
+  of ihColorSwatch: font.lineHeightPixels * 0.9'f32
+
+
+proc updateInlayHints*(line: CodeArrangementLine, font: Font) =
+  ## recomputes line.inlayHints from the line text (post-factum color scan,
+  ## independent of syntax highlighting)
+  line.inlayHints.setLen(0)
+  for run in line.runes.findColorLiterals():
+    line.inlayHints.add InlayHint(
+      col: run.startCol,
+      len: run.len,
+      kind: ihColorSwatch,
+      color: parseColorLiteral($line.runes[run.startCol ..< run.startCol + run.len]),
+    )
+
+
+proc layoutLineWidth(line: CodeArrangementLine, font: Font): float32 =
+  ## width of the typeset text including the space reserved by inlay hints
+  result = line.arrangement.layoutBounds.x
+  for hint in line.inlayHints:
+    result += hint.inlayWidth(font)
 
 
 proc fileContent*(cf: CodeArrangement): string =
@@ -373,28 +420,32 @@ proc typesetWithIndent*(font: Font, width: float32, line: CodeArrangementLine) =
 
   line.arrangement = typeset(font, $line.runes, bounds = vec2(width, 0))
 
-  if line.arrangement.lines.len <= 1 or indentRunes == 0 or
-      indentRunes >= line.runes.len:
-    return
+  if not (line.arrangement.lines.len <= 1 or indentRunes == 0 or
+      indentRunes >= line.runes.len):
+    let sr = line.arrangement.selectionRects
+    let indentX = sr[indentRunes - 1].x + sr[indentRunes - 1].w
 
-  let sr = line.arrangement.selectionRects
-  let indentX = sr[indentRunes - 1].x + sr[indentRunes - 1].w
+    line.arrangement = typeset(font, $line.runes, bounds = vec2((width - indentX).max(1'f32), 0))
 
-  line.arrangement = typeset(font, $line.runes, bounds = vec2((width - indentX).max(1'f32), 0))
+    for rowIdx in 1 ..< line.arrangement.lines.len:
+      let span = line.arrangement.lines[rowIdx]
+      for i in span[0] .. span[1]:
+        line.arrangement.selectionRects[i].x += indentX
 
-  for rowIdx in 1 ..< line.arrangement.lines.len:
-    let span = line.arrangement.lines[rowIdx]
-    for i in span[0] .. span[1]:
-      line.arrangement.selectionRects[i].x += indentX
+  for hint in line.inlayHints:
+    let w = hint.inlayWidth(font)
+    for i in hint.col ..< line.arrangement.selectionRects.len:
+      line.arrangement.selectionRects[i].x += w
 
 
 proc refreshArrangementLine*(arr: CodeArrangement, lineI: int) =
   ## Rebuild typeset and basic metadata for a single line in-place
   let line = arr.lines[lineI]
+  updateInlayHints(line, arr.font)
   typesetWithIndent(arr.font, arr.width, line)
   let rowCount = line.arrangement.lines.len.max(1)
   line.rect = rect(
-    0, line.rect.y, line.arrangement.layoutBounds.x,
+    0, line.rect.y, line.layoutLineWidth(arr.font),
     rowCount.float32 * arr.font.lineHeightPixels
   )
 
@@ -483,8 +534,9 @@ proc toArrangement*(text: string, font: Font, width: float32): CodeArrangement =
     cline.kinds = parsed.segments
     cline.parseEndState = parsed.state
     cline.syntaxValid = true
+    updateInlayHints(cline, font)
     typesetWithIndent(font, width, cline)
-    cline.rect = rect(0, 0, cline.arrangement.layoutBounds.x, cline.arrangement.lines.len.max(1).float32 * font.lineHeightPixels)
+    cline.rect = rect(0, 0, cline.layoutLineWidth(font), cline.arrangement.lines.len.max(1).float32 * font.lineHeightPixels)
     parseState = nextLineParseState(parsed.state)
     result.lines.add cline
 
