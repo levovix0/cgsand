@@ -93,6 +93,8 @@ type
     lastMouseDownPos: Vec2
     wordHighlightSuppressed: bool  ## true right after a text edit, until the cursor is moved freely
     undoHistory: seq[CodeArrangementSnapshot]
+    redoHistory: seq[CodeArrangementSnapshot]
+      ## snapshots left behind by undo; a new edit clears them
 
     search*: SearchState
       ## state of the find/replace search; managed together with the
@@ -183,19 +185,31 @@ proc updateHeight*(this: CodeEditorContent) =
   this.h[] = this.arrangement.visibleHeight() + this.parent.parent.h[] - this.font[].size * 2
 
 
+proc pushSnapshot(history: var seq[CodeArrangementSnapshot], snap: CodeArrangementSnapshot) =
+  if history.len >= MaxUndoHistory:
+    history.delete(0)
+  history.add snap
+
+
+proc clearRedoHistory*(this: CodeEditorContent) =
+  this.redoHistory.setLen(0)
+
+
 proc pushUndoSnapshot*(this: CodeEditorContent) =
   if this.arrangement == nil: return
   this.search.dirty = true
   this.markDiagnosticsStale()
-  if this.undoHistory.len >= MaxUndoHistory:
-    this.undoHistory.delete(0)
-  this.undoHistory.add this.arrangement.snapshot()
+  this.undoHistory.pushSnapshot(this.arrangement.snapshot())
 
 
 proc discardUnchangedUndoSnapshot*(this: CodeEditorContent) =
-  if this.undoHistory.len > 0 and this.arrangement != nil and
-      this.undoHistory[^1].text == this.arrangement.fileContent():
+  ## drops the snapshot taken before an edit when the text did not change.
+  ## A real change invalidates redo.
+  if this.undoHistory.len == 0 or this.arrangement == nil: return
+  if this.undoHistory[^1].text == this.arrangement.fileContent():
     this.undoHistory.setLen(this.undoHistory.len - 1)
+  else:
+    this.clearRedoHistory()
 
 
 proc nearestMatchAfterCursor(arr: CodeArrangement, matches: seq[CursorPos]): int =
@@ -882,6 +896,7 @@ proc reloadFromDisk(this: CodeEditorContent, text: string) =
   # undoing across an externally rewritten text would silently revert the
   # external change, so the old undo history is dropped
   this.undoHistory.setLen(0)
+  this.redoHistory.setLen(0)
   this.search.dirty = true
   this.restoreViewState(cursors, foldedLines, scrollY)
 
@@ -950,16 +965,31 @@ proc restoreSavedState(this: CodeEditorContent, state: FileEditorState) =
   finishEdit this
 
 
-proc undo(this: CodeEditorContent): bool =
-  if this.undoHistory.len == 0: return
-  let previous = this.undoHistory.pop()
+proc restoreSnapshot(this: CodeEditorContent, snap: CodeArrangementSnapshot) =
   this.wordHighlightSuppressed = true
   this.search.dirty = true
   this.markDiagnosticsStale()
-  this.arrangement = previous.toArrangement(this.font[], this.w[] - this.textOffsetX)
+  this.arrangement = snap.toArrangement(this.font[], this.w[] - this.textOffsetX)
+  finishEdit this.arrangement
   this.updateHeight()
   let lineNumberMaxWidth = typeset(this.font[], $this.arrangement.lines.len).layoutBounds.x
   this.lineNumberBarWidth[] = lineNumberMaxWidth
+  saveFile this
+  redraw this
+
+
+proc undo(this: CodeEditorContent): bool =
+  if this.arrangement == nil or this.undoHistory.len == 0: return false
+  # remember the state being left, so redo can return to it
+  this.redoHistory.pushSnapshot(this.arrangement.snapshot())
+  this.restoreSnapshot(this.undoHistory.pop())
+  result = true
+
+
+proc redo(this: CodeEditorContent): bool =
+  if this.arrangement == nil or this.redoHistory.len == 0: return false
+  this.undoHistory.pushSnapshot(this.arrangement.snapshot())
+  this.restoreSnapshot(this.redoHistory.pop())
   result = true
 
 proc scrollToLine*(this: CodeEditor, line: int) =
@@ -1022,6 +1052,32 @@ proc contextMenuOpen*(this: CodeEditorContent): bool =
 proc closeContextMenu(this: CodeEditorContent) =
   if this.contextMenu != nil:
     this.contextMenu.visibility[] = collapsed
+
+
+proc placeCursorIfMissedText(this: CodeEditorContent, local: Vec2) =
+  ## a click in the editor pane but outside the text body: put the caret on
+  ## the nearest line. Clicks on the text itself are handled by its MouseArea.
+  if this.arrangement == nil or this.arrangement.lines.len == 0: return
+  if local.x >= this.textOffsetX and local.y >= 0 and local.y < this.h[]:
+    for i, line in this.arrangement.lines:
+      if line.isHidden: continue
+      let onLine = local.y >= line.rect.y and local.y < line.rect.y + line.rect.h
+      let belowLastInside = i == this.arrangement.lines.high and local.y >= line.rect.y
+      if onLine or belowLastInside:
+        return
+
+  var best = 0
+  var bestDist = float32.high
+  for i, line in this.arrangement.lines:
+    if line.isHidden: continue
+    let dist = abs(local.y - (line.rect.y + line.rect.h / 2))
+    if dist < bestDist:
+      bestDist = dist
+      best = i
+  let line = this.arrangement.lines[best]
+  let col = line.posToCol(vec2(local.x - this.textOffsetX, local.y - line.rect.y))
+  this.arrangement.setCursorPos(best, col)
+  redraw this
 
 
 proc openContextMenu(this: CodeEditorContent, globalPos: Vec2) =
@@ -1176,11 +1232,11 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
       this.modifierKeysDown = {}
 
   signal.match KeyEvent:
-    if e.key in {Key.lshift, Key.rshift, Key.lcontrol, Key.rcontrol, Key.lalt, Key.ralt}:
-      if e.pressed:
-        this.modifierKeysDown.incl e.key
-      else:
-        this.modifierKeysDown.excl e.key
+    # take modifiers from the live keyboard, not from key-up events: on Windows
+    # a layout switch or Alt+Tab can swallow the key-up and leave Ctrl stuck
+    if e.window != nil:
+      const mods = {Key.lshift, Key.rshift, Key.lcontrol, Key.rcontrol, Key.lalt, Key.ralt}
+      this.modifierKeysDown = e.window.keyboard.pressed * mods
   
   block:
     var n = this.Uiobj
@@ -1189,7 +1245,10 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
       n = n.parent
 
   signal.match TextInputEvent:
-    if currentFocus[] == this and this.arrangement != nil and not e.repeated:
+    # Ctrl chords do not arrive as text on Windows. A stuck Ctrl in
+    # modifierKeysDown must not block ordinary characters.
+    if currentFocus[] == this and this.arrangement != nil and not e.repeated and
+        not signal.handled:
       startEdit this
       this.arrangement.insert(e.text)
       finishEdit this
@@ -1257,6 +1316,18 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
           else:
             this.arrangement.indent()
 
+      of Key.z:
+        # same actions as the shortcuts below, in case the shortcut widget
+        # did not consume the key
+        if ctrl and not alt:
+          if shift: discard this.redo()
+          else: discard this.undo()
+          signal.handled = true
+
+      of Key.y:
+        if ctrl and not shift and not alt:
+          discard this.redo()
+          signal.handled = true
 
       else: discard
 
@@ -1286,7 +1357,9 @@ proc rearrange(this: CodeEditorContent) =
 
 proc undoLast*(this: CodeEditorContent) =
   discard this.undo()
-  finishEdit this
+
+proc redoLast*(this: CodeEditorContent) =
+  discard this.redo()
 
 proc duplicateSelections(this: CodeEditorContent) =
   startEdit this
@@ -1488,6 +1561,9 @@ method init*(this: CodeEditorContent) =
     - (shortcut(["Ctrl+Z"], "edit.undo", "Undo", context = scWidgetWithChildren)):
       on this.activated: root.undoLast()
 
+    - (shortcut(["Ctrl+Shift+Z", "Ctrl+Y"], "edit.redo", "Redo", context = scWidgetWithChildren)):
+      on this.activated: root.redoLast()
+
     - (shortcut(["Ctrl+D"], "edit.duplicate", "Duplicate line or selection", context = scWidgetWithChildren)):
       on this.activated: root.duplicateSelections()
 
@@ -1517,6 +1593,7 @@ proc open*(this: CodeEditor, target: Location) =
     return
 
   this.content.undoHistory.setLen(0)
+  this.content.redoHistory.setLen(0)
   try:
     this.content.path[] = target.path
     this.content.setArrangement(readFile(target.path))
@@ -1561,13 +1638,20 @@ method init*(this: CodeEditor) =
         w = binding: parent.w[] - ScrollBarWidth
 
     - MouseArea.new:
-      # right clicks anywhere in the editor open the context menu; the text
-      # MouseArea handles clicks on the text itself, this one covers the rest
+      # covers the whole editor pane, including the empty area under the text
+      # and the line-number gutter. Left clicks focus the text; the text
+      # MouseArea still places the caret when the click lands on a line.
       this.fill(parent)
-      acceptedButtons = {MouseButton.right}
+      acceptedButtons = {MouseButton.left, MouseButton.right}
+      allowEventFallthrough = true
 
-      on this.pressed[] == true:
-        if root.content.arrangement != nil:
+      this.mouseButton.connectTo root, e:
+        if not e.pressed: return
+        setFocus root.content
+        if e.button == MouseButton.left:
+          let local = this.globalXy + this.mouseXy[] - root.content.globalXy
+          root.content.placeCursorIfMissedText(local)
+        elif root.content.arrangement != nil:
           root.content.openContextMenu(this.globalXy + this.mouseXy[])
 
     # --- find & replace shortcuts (active anywhere in the editor, including
