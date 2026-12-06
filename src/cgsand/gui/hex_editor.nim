@@ -45,6 +45,7 @@ type
     anchor*: int      ## selection anchor byte offset, -1 = no selection
 
     undoHistory: seq[HexUndo]
+    redoHistory: seq[HexUndo]
     lastEditOffset: int   ## offset of the byte edited by the previous keystroke,
                           ## so typing both nibbles of one byte is one undo step
 
@@ -176,10 +177,15 @@ proc hasSelection*(this: HexEditorContent): bool =
   sel.a <= sel.b
 
 
+proc pushHistory(history: var seq[HexUndo], u: HexUndo) =
+  if history.len >= HexMaxUndoHistory:
+    history.delete(0)
+  history.add u
+
+
 proc pushUndo(this: HexEditorContent, u: HexUndo) =
-  if this.undoHistory.len >= HexMaxUndoHistory:
-    this.undoHistory.delete(0)
-  this.undoHistory.add u
+  this.undoHistory.pushHistory(u)
+  this.redoHistory.setLen(0)
 
 
 proc saveFile*(this: HexEditorContent) =
@@ -269,17 +275,53 @@ proc undoLast*(this: HexEditorContent) =
   if this.undoHistory.len == 0: return
   let u = this.undoHistory.pop()
   this.lastEditOffset = -1
+  var remember = false
+  var inverse: HexUndo
   case u.kind
   of huSet:
     if u.offset < this.data.len:
+      inverse = HexUndo(kind: huSet, offset: u.offset, byteVal: this.data[u.offset])
       this.data[u.offset] = u.byteVal
       this.cursor = u.offset
       this.nibble = 0
+      remember = true
   of huDelete:
     if u.offset <= this.data.len:
       this.data.insert(u.byteVal, u.offset)
       this.cursor = u.offset
       this.nibble = 0
+      inverse = u
+      remember = true
+  if remember:
+    this.redoHistory.pushHistory(inverse)
+  this.anchor = -1
+  this.redrawNow()
+  this.saveFile()
+
+
+proc redoLast*(this: HexEditorContent) =
+  if this.redoHistory.len == 0: return
+  let u = this.redoHistory.pop()
+  this.lastEditOffset = -1
+  var remember = false
+  var inverse: HexUndo
+  case u.kind
+  of huSet:
+    if u.offset < this.data.len:
+      inverse = HexUndo(kind: huSet, offset: u.offset, byteVal: this.data[u.offset])
+      this.data[u.offset] = u.byteVal
+      this.cursor = u.offset
+      this.nibble = 0
+      remember = true
+  of huDelete:
+    if u.offset < this.data.len:
+      inverse = HexUndo(kind: huDelete, offset: u.offset, byteVal: this.data[u.offset])
+      this.data.delete(u.offset .. u.offset)
+      this.cursor = u.offset.clamp(0, max(this.data.high, 0))
+      this.nibble = 0
+      remember = true
+  if remember:
+    this.undoHistory.pushHistory(inverse)
   this.anchor = -1
   this.redrawNow()
   this.saveFile()
@@ -634,6 +676,7 @@ proc open*(this: HexEditor, target: Location) =
   this.content.area = haHex
   this.content.anchor = -1
   this.content.undoHistory.setLen(0)
+  this.content.redoHistory.setLen(0)
   this.content.lastEditOffset = -1
   this.content.updateHeight()
   # emitted after the file is loaded, so handlers see the final content.path
@@ -689,6 +732,9 @@ method init*(this: HexEditorContent) =
 
     - (shortcut(["Ctrl+Z"], "edit.undo", "Undo", context = scWidgetWithChildren)):
       on this.activated: root.undoLast()
+
+    - (shortcut(["Ctrl+Shift+Z", "Ctrl+Y"], "edit.redo", "Redo", context = scWidgetWithChildren)):
+      on this.activated: root.redoLast()
 
 
 method init*(this: HexEditor) =

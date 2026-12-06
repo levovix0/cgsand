@@ -126,6 +126,11 @@ method drawInner*(this: ColorPickArea, ctx: DrawContext) =
 
 
 proc close*(this: ColorPickerPopup) =
+  if this.visibility[] == collapsed: return
+  # opening the picker pushed a snapshot; drop it when the text never changed,
+  # so a cancelled edit does not consume the redo stack
+  if this.content != nil:
+    this.content.discardUnchangedUndoSnapshot()
   this.visibility[] = collapsed
   setFocus this.content
 
@@ -137,12 +142,15 @@ proc applyToText*(this: ColorPickerPopup, c: Color) =
       this.lineI >= content.arrangement.lines.len:
     this.close()
     return
+  let before = content.arrangement.fileContent()
   let hex = formatColorHex(c, this.color[].a < 0.999'f32)
   let arr = content.arrangement
   arr.deleteAt(this.lineI, this.startCol, this.lineI, this.endCol)
   arr.insertAt(this.lineI, this.startCol, hex.toRunes)
   this.endCol = this.startCol + hex.len
   finishEdit arr
+  if arr.fileContent() != before:
+    content.clearRedoHistory()
   content.updateHeight()
   content.saveFile()
 

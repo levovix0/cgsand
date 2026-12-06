@@ -15,6 +15,9 @@
     "Cut": {
       "": "Вырезать"
     },
+    "Redo": {
+      "": "Повторить"
+    },
     "Toggle block selection": {
       "": "Переключить блочное выделение"
     },
@@ -62,6 +65,11 @@
       "": "Создайте квадрат по точкам выше"
     }
   },
+  "src/cgsand/gui/color_picker.nim": {
+    "Close color picker": {
+      "": "Закрыть выбор цвета"
+    }
+  },
   "src/cgsand/gui/document_view.nim": {
     "Theme: light": {
       "": "Тема: светлая"
@@ -88,11 +96,11 @@
     }
   },
   "src/cgsand/gui/title_bar.nim": {
-    "Cancel": {
-      "": "Отмена"
+    "Options": {
+      "": "Параметры"
     },
-    "About": {
-      "": "О программе"
+    "File": {
+      "": "Файл"
     },
     "Open": {
       "": "Открыть"
@@ -157,20 +165,23 @@
     "Save": {
       "": "Сохранить"
     },
-    "Options": {
-      "": "Параметры"
+    "Exit": {
+      "": "Выход"
     },
     "Unable to read file:": {
       "": "Не удалось открыть файл:"
     },
-    "Exit": {
-      "": "Выход"
+    "Cancel": {
+      "": "Отмена"
     },
-    "File": {
-      "": "Файл"
+    "About": {
+      "": "О программе"
     }
   },
   "src/cgsand/gui/hex_editor.nim": {
+    "Redo": {
+      "": "Повторить"
+    },
     "Unable to read file:": {
       "": "Unable to read file:"
     }
@@ -228,8 +239,8 @@
     }
   },
   "src/cgsand/gui/settings.nim": {
-    "Light": {
-      "": "Светлая"
+    "Diagnostics": {
+      "": "Диагностика"
     },
     "nimsuggest": {
       "": "nimsuggest"
@@ -252,11 +263,11 @@
     "Theme": {
       "": "Тема"
     },
-    "Diagnostics": {
-      "": "Диагностика"
-    },
     "Dark": {
       "": "Тёмная"
+    },
+    "Light": {
+      "": "Светлая"
     }
   },
   "src/cgsand/gui/find_replace.nim": {
@@ -276,11 +287,6 @@
   "src/cgsand/gui/file_tree.nim": {
     "Files": {
       "": "Файлы"
-    }
-  },
-  "src/cgsand/gui/color_picker.nim": {
-    "Close color picker": {
-      "": "Закрыть выбор цвета"
     }
   }
 }
