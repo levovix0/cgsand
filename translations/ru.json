@@ -277,5 +277,10 @@
     "Files": {
       "": "Файлы"
     }
+  },
+  "src/cgsand/gui/color_picker.nim": {
+    "Close color picker": {
+      "": "Закрыть выбор цвета"
+    }
   }
 }

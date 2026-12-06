@@ -1,47 +1,42 @@
 import std/[math, unicode]
-import pkg/[vmath, chroma]
+import pkg/[vmath, chroma, shady]
 import pkg/toscel/[focus, lineEdit]
-import pkg/sigui/[uibase, events, mouseArea]
+import pkg/sigui/[uibase, events, mouseArea, rendering/rice_backend]
+import pkg/rice/shaders
 import ../logic/[configuration, code_editor, shortcuts]
-import ./[code_editor]
+import ./[code_editor, icons]
 
 
 type
-  ColorPickAreaKind* = enum
-    pickSv
-    pickHue
-    pickAlpha
+  SaturationValueSquare* = ref object of ShaderIcon
+  HueBar* = ref object of ShaderIcon
+  AlphaBar* = ref object of ShaderIcon
 
-  ColorPickArea* = ref object of MouseArea
-    ## an interactive area of the color picker popup: the saturation/value
-    ## square, the hue bar or the alpha bar; draws itself from the cached
-    ## gradient images of its popup
-    popup*: ColorPickerPopup
-    pickKind*: ColorPickAreaKind
+  ColorPickAreaKind = enum
+    saturation_value
+    hue
+    alpha
+
+  ColorPickArea = ref object of MouseArea
+    ## an interactive area of the color picker popup: saturation/value square and hue/alpha bar
+    popup: ColorPickerPopup
+    pickKind: /ColorPickAreaKind
 
   ColorPickerPopup* = ref object of MouseArea
-    ## VS Code-style color editor popup, opened by clicking a color literal
-    ## swatch in the code editor (gui/code_editor.nim). Created by
-    ## connectColorPicker; the popup node is added to the window lazily on
-    ## first use, so it is always above the other panels.
-    ##
+    ## VS Code-style color editor popup, opened by clicking a color literal swatch in the code editor (gui/code_editor.nim).
+    ## Created by connectColorPicker; the popup node is added to the window lazily on first use, so it is always above the other panels.
     ## All changes made in the popup are applied to the editor text live.
     content*: CodeEditorContent
     arrangement*: CodeArrangement
-      ## the arrangement the popup was opened for; when the editor replaces
-      ## the text (reload, another file opened), the popup closes itself
     lineI*, startCol*, endCol*: int
 
-    panelX*, panelY*: Property[float32]
-    hue*, sat*, val*, alpha*: Property[float32]
-    hexText*: Property[string]
-    hexValid*: Property[bool] = true.property
+    panelX*, panelY*: /float32
+    color*: /Color
+    hsv*: ColorHSV
+    hexText*: /string
+    hexValid*: /bool = /true
 
-    svArea*, hueArea*, alphaArea*: ColorPickArea
     hexEdit*: LineEdit
-
-    svImage*, hueImage*, alphaImage*: DrawContextImage
-    svImageHue*: float32
 
 
 const
@@ -54,111 +49,80 @@ const
   CpPreviewW = 24'f32
   CpPanelW = CpPad + CpSvW + CpBarGap + CpBarW * 2 + CpBarGap + CpPad
   CpPanelH = CpPad + CpSvH + CpPad + CpRowH + CpPad
-  CpSvImageW = 128
-  CpSvImageH = 100
-  CpBarImageH = 64
 
 
 registerComponent ColorPickerPopup
 registerComponent ColorPickArea
 
 
-proc hsvToColor*(h, s, v, a: float32): Color =
+
+proc hsvaColorVec4*(h, s, v, a: float32): Vec4 =
+  # shaders currently can't handle custom types like Color from chroma, so the must define this for Vec4
   let c = v * s
   let hh = (((h mod 360) + 360) mod 360) / 60
   let x = c * (1 - abs(hh mod 2 - 1))
   var r1, g1, b1: float32
   case hh.int
-  of 0: (r1, g1, b1) = (c, x, 0'f32)
-  of 1: (r1, g1, b1) = (x, c, 0'f32)
-  of 2: (r1, g1, b1) = (0'f32, c, x)
-  of 3: (r1, g1, b1) = (0'f32, x, c)
-  of 4: (r1, g1, b1) = (x, 0'f32, c)
-  else: (r1, g1, b1) = (c, 0'f32, x)
+  of 0: r1 = c; g1 = x; b1 = 0
+  of 1: r1 = x; g1 = c; b1 = 0
+  of 2: r1 = 0; g1 = c; b1 = x
+  of 3: r1 = 0; g1 = x; b1 = c
+  of 4: r1 = x; g1 = 0; b1 = c
+  else: r1 = c; g1 = 0; b1 = x
   let m = v - c
-  color(r1 + m, g1 + m, b1 + m, a)
+  result = vec4(r1 + m, g1 + m, b1 + m, a)
 
 
-proc colorToHsv*(c: Color): tuple[h, s, v: float32] =
-  let maxc = max(c.r, max(c.g, c.b))
-  let minc = min(c.r, min(c.g, c.b))
-  let d = maxc - minc
-  result.v = maxc
-  result.s = if maxc > 0: d / maxc else: 0
-  if d == 0:
-    result.h = 0
-  elif maxc == c.r:
-    result.h = 60 * (((c.g - c.b) / d) mod 6)
-  elif maxc == c.g:
-    result.h = 60 * ((c.b - c.r) / d + 2)
-  else:
-    result.h = 60 * ((c.r - c.g) / d + 4)
-  if result.h < 0: result.h += 360
+proc withAlpha*(c: Color, a: float32): Color = color(c.r, c.g, c.b, a)
 
 
-proc buildSvImage*(this: ColorPickerPopup, ctx: DrawContext) =
-  var data = newSeq[uint8](CpSvImageW * CpSvImageH * 4)
-  for y in 0 ..< CpSvImageH:
-    for x in 0 ..< CpSvImageW:
-      let c = hsvToColor(
-        this.hue[], x.float32 / (CpSvImageW - 1), 1 - y.float32 / (CpSvImageH - 1), 1,
-      )
-      let o = (y * CpSvImageW + x) * 4
-      data[o] = uint8(round(c.r * 255))
-      data[o + 1] = uint8(round(c.g * 255))
-      data[o + 2] = uint8(round(c.b * 255))
-      data[o + 3] = 255
-  this.svImage = ctx.imageFromBuffer(ivec2(CpSvImageW, CpSvImageH), addr data[0])
-  this.svImageHue = this.hue[]
 
+method init*(this: ColorPickArea) =
+  procCall this.super.init()
+  this.makeLayout:
+    cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.cross)
 
-proc buildBarImage(this: ColorPickerPopup, ctx: DrawContext, alpha: bool) =
-  var data = newSeq[uint8](CpBarImageH * 4)
-  for y in 0 ..< CpBarImageH:
-    let t = y.float32 / (CpBarImageH - 1)
-    let c = if alpha: color(1'f32, 1'f32, 1'f32, 1 - t)
-            else: hsvToColor(t * 360, 1, 1, 1)
-    data[y * 4] = uint8(round(c.r * 255))
-    data[y * 4 + 1] = uint8(round(c.g * 255))
-    data[y * 4 + 2] = uint8(round(c.b * 255))
-    data[y * 4 + 3] = uint8(round(c.a * 255))
-  let image = ctx.imageFromBuffer(ivec2(1, CpBarImageH), addr data[0])
-  if alpha: this.alphaImage = image
-  else: this.hueImage = image
+makeIcon SaturationValueSquare:
+  glCol = hsvaColorVec4(@(color.r * 360), pos.x / size.x, 1 - pos.y / size.y, 1)
+
+makeIcon HueBar:
+  glCol = hsvaColorVec4(pos.y / size.y * 360, 1, 1, 1)
+
+makeIcon AlphaBar:
+  let c =
+    if (((pos.x / size.x * 2) mod 1) > 0.5) == (((pos.y / size.x * 2) mod 1) > 0.5):
+      vec4(0.4, 0.4, 0.4, 1)
+    else:
+      vec4(0.2, 0.2, 0.2, 1)
+  glCol = @(color) * (1 - pos.y / size.y) + c * (pos.y / size.y)
 
 
 method drawInner*(this: ColorPickArea, ctx: DrawContext) =
   let popup = this.popup
   let pos = this.globalXy
-  let size = vec2(this.w[], this.h[])
-  let dark = color(0'f32, 0'f32, 0'f32, 0.9)
-  let light = color(1'f32, 1'f32, 1'f32, 0.9)
+  let dark = color(0'f32, 0'f32, 0'f32)
+  let light = color(1'f32, 1'f32, 1'f32)
+  let color = popup.color[]
+  let hsv = popup.hsv
 
-  case this.pickKind
-  of pickSv:
-    if popup.svImage == nil or popup.svImageHue != popup.hue[]:
-      popup.buildSvImage(ctx)
-    ctx.drawImage(rect(pos, size), popup.svImage, color(1, 1, 1, 1), radius = 3)
-    let m = pos + vec2(popup.sat[] * this.w[], (1 - popup.val[]) * this.h[])
+  case this.pickKind[]
+  of saturation_value:
+    let m = pos + vec2(hsv.s / 100 * this.w[], (1 - hsv.v / 100) * this.h[])
+    SaturationValueSquare().draw(ctx, this, color(hsv.h / 360, 1, 1))
     ctx.drawRect(rect(m - vec2(4, 4), vec2(8, 8)), dark, thickness = 1)
     ctx.drawRect(rect(m - vec2(3, 3), vec2(6, 6)), light, thickness = 1)
 
-  of pickHue:
-    if popup.hueImage == nil:
-      popup.buildBarImage(ctx, alpha = false)
-    ctx.drawImage(rect(pos, size), popup.hueImage, color(1, 1, 1, 1), radius = 3)
-    let y = pos.y + popup.hue[] / 360 * this.h[]
+  of hue:
+    let y = pos.y + hsv.h / 360 * this.h[]
+    HueBar().draw(ctx, this, color.withAlpha(1))
     ctx.drawRect(rect(vec2(pos.x - 1, y - 4), vec2(this.w[] + 2, 8)), dark, thickness = 1)
     ctx.drawRect(rect(vec2(pos.x, y - 3), vec2(this.w[], 6)), light, thickness = 1)
 
-  of pickAlpha:
-    if popup.alphaImage == nil:
-      popup.buildBarImage(ctx, alpha = true)
-    ctx.fillRect(rect(pos, size), colorTheme[].bgScrollBar, radius = 3)
-    ctx.drawImage(rect(pos, size), popup.alphaImage, color(1, 1, 1, 1), radius = 3)
-    let x = pos.x + popup.alpha[] * this.w[]
-    ctx.drawRect(rect(vec2(x - 4, pos.y - 1), vec2(8, this.h[] + 2)), dark, thickness = 1)
-    ctx.drawRect(rect(vec2(x - 3, pos.y), vec2(6, this.h[])), light, thickness = 1)
+  of alpha:
+    let y = pos.y + (1 - color.a) * this.h[]
+    AlphaBar().draw(ctx, this, color.withAlpha(1))
+    ctx.drawRect(rect(vec2(pos.x - 1, y - 4), vec2(this.w[] + 2, 8)), dark, thickness = 1)
+    ctx.drawRect(rect(vec2(pos.x, y - 3), vec2(this.w[], 6)), light, thickness = 1)
 
 
 proc close*(this: ColorPickerPopup) =
@@ -173,7 +137,7 @@ proc applyToText*(this: ColorPickerPopup, c: Color) =
       this.lineI >= content.arrangement.lines.len:
     this.close()
     return
-  let hex = formatColorHex(c, this.alpha[] < 0.999'f32)
+  let hex = formatColorHex(c, this.color[].a < 0.999'f32)
   let arr = content.arrangement
   arr.deleteAt(this.lineI, this.startCol, this.lineI, this.endCol)
   arr.insertAt(this.lineI, this.startCol, hex.toRunes)
@@ -184,38 +148,42 @@ proc applyToText*(this: ColorPickerPopup, c: Color) =
 
 
 proc syncColor*(this: ColorPickerPopup) =
-  let c = hsvToColor(this.hue[], this.sat[], this.val[], this.alpha[])
-  this.hexText[] = formatColorHex(c, this.alpha[] < 0.999'f32)
+  this.hexText[] = formatColorHex(this.color[], this.color[].a < 0.999'f32)
   this.hexValid[] = true
-  this.applyToText(c)
+  this.applyToText(this.color[])
   redraw(this)
   redraw(this.content)
 
 
-proc applySv*(this: ColorPickerPopup, x, y: float32) =
-  this.sat[] = clamp(x / CpSvW, 0'f32, 1'f32)
-  this.val[] = clamp(1 - y / CpSvH, 0'f32, 1'f32)
+proc applySv*(this: ColorPickerPopup, s, v: float32) =
+  this.hsv = hsv(
+    this.hsv.h,
+    s.clamp(0, 1) * 100,
+    v.clamp(0, 1) * 100,
+  )
+  this.color[] = this.hsv.color.withAlpha(this.color[].a)
   this.syncColor()
 
 
-proc applyHue*(this: ColorPickerPopup, y: float32) =
-  this.hue[] = clamp(y / CpSvH, 0'f32, 1'f32) * 360
+proc applyHue*(this: ColorPickerPopup, h: float32) =
+  this.hsv = hsv(
+    h.clamp(0, 1) * 360,
+    this.hsv.s,
+    this.hsv.v,
+  )
+  this.color[] = this.hsv.color.withAlpha(this.color[].a)
   this.syncColor()
 
 
-proc applyAlpha*(this: ColorPickerPopup, y: float32) =
-  this.alpha[] = clamp(1 - y / CpSvH, 0'f32, 1'f32)
+proc applyAlpha*(this: ColorPickerPopup, a: float32) =
+  this.color[] = this.color[].withAlpha(a.clamp(0, 1))
   this.syncColor()
 
 
 proc applyHex*(this: ColorPickerPopup, text: string) =
   try:
-    let c = parseColorLiteral(text)
-    let (h, s, v) = colorToHsv(c)
-    this.hue[] = h
-    this.sat[] = s
-    this.val[] = v
-    this.alpha[] = c.a
+    this.color[] = parseColorLiteral(text)
+    this.hsv = this.color[].hsv
     this.syncColor()
   except ValueError:
     this.hexValid[] = false
@@ -228,22 +196,16 @@ proc open*(this: ColorPickerPopup, lineI, startCol, endCol: int, globalPos: Vec2
     return
   let line = content.arrangement.lines[lineI]
   if startCol >= line.runes.len: return
-  var c: Color
-  try:
-    c = parseColorLiteral($line.runes[startCol ..< min(endCol, line.runes.len)])
-  except ValueError:
-    return
+  let c =
+    try: parseColorLiteral($line.runes[startCol ..< min(endCol, line.runes.len)])
+    except ValueError: return
 
   this.arrangement = content.arrangement
   this.lineI = lineI
   this.startCol = startCol
   this.endCol = endCol
-  let (h, s, v) = colorToHsv(c)
-  this.hue[] = h
-  this.sat[] = s
-  this.val[] = v
-  this.alpha[] = c.a
-  this.svImage = nil  # force a rebuild for the new hue
+  this.color[] = c
+  this.hsv = this.color[].hsv
   this.hexText[] = formatColorHex(c, c.a < 0.999'f32)
   this.hexValid[] = true
   this.panelX[] = clamp(globalPos.x, 0'f32, max(this.root.w[] - CpPanelW, 0'f32))
@@ -278,7 +240,7 @@ method init*(this: ColorPickerPopup) =
     - (shortcut(["Esc"], "edit.closeColorPicker", "Close color picker", context = scWidgetWithChildren)):
       on this.activated: root.close()
 
-    - UiRect.new:
+    - UiRect():
       x = binding: root.panelX[]
       y = binding: root.panelY[]
       w = CpPanelW
@@ -286,7 +248,7 @@ method init*(this: ColorPickerPopup) =
       radius = 6
       color = colorTheme[].bgOverlay
 
-    - UiRectBorder.new:
+    - UiRectBorder():
       x = binding: root.panelX[]
       y = binding: root.panelY[]
       w = CpPanelW
@@ -295,58 +257,51 @@ method init*(this: ColorPickerPopup) =
       borderWidth = 1
       color = colorTheme[].borderOverlay
 
-    - ColorPickArea.new as root.svArea:
+    - ColorPickArea(popup: root) as svRect:
       x = binding: root.panelX[] + CpPad
       y = binding: root.panelY[] + CpPad
       w = CpSvW
       h = CpSvH
-      cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.cross)
+      pickKind = saturation_value
 
       on this.moved:
         if this.pressed[]:
-          root.applySv(this.mouseX[], this.mouseY[])
+          root.applySv(this.mouseX[] / this.w[], 1 - this.mouseY[] / this.h[])
 
-    - ColorPickArea.new as root.hueArea:
-      x = binding: root.panelX[] + CpPad + CpSvW + CpBarGap
-      y = binding: root.panelY[] + CpPad
+    - ColorPickArea(popup: root) as hueRect:
+      this.fillVertical(svRect)
+      left = svRect.right + CpBarGap
       w = CpBarW
-      h = CpSvH
-      cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.cross)
+      pickKind = hue
 
       on this.moved:
         if this.pressed[]:
-          root.applyHue(this.mouseY[])
+          root.applyHue(this.mouseY[] / this.h[])
 
-    - ColorPickArea.new as root.alphaArea:
-      x = binding: root.panelX[] + CpPad + CpSvW + CpBarGap * 2 + CpBarW
-      y = binding: root.panelY[] + CpPad
+    - ColorPickArea(popup: root):
+      this.fillVertical(svRect)
+      left = hueRect.right + CpBarGap
       w = CpBarW
-      h = CpSvH
-      cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.cross)
+      pickKind = alpha
 
       on this.moved:
         if this.pressed[]:
-          root.applyAlpha(this.mouseY[])
+          root.applyAlpha(1 - this.mouseY[] / this.h[])
 
-    - UiRect.new:
+    - UiRect() as previewColor:
       # preview of the edited color
-      x = binding: root.panelX[] + CpPad
-      y = binding: root.panelY[] + CpPad + CpSvH + CpPad + (CpRowH - CpPreviewW) / 2
+      top = root.hexEdit.top
+      left = svRect.left
       w = CpPreviewW
       h = CpPreviewW
       radius = 3
-      color = binding: hsvToColor(root.hue[], root.sat[], root.val[], root.alpha[])
+      color = binding: root.color[]
 
-    - UiRectBorder.new:
-      x = binding: root.panelX[] + CpPad
-      y = binding: root.panelY[] + CpPad + CpSvH + CpPad + (CpRowH - CpPreviewW) / 2
-      w = CpPreviewW
-      h = CpPreviewW
-      radius = 3
-      borderWidth = 1
-      color = colorTheme[].borderOverlay
+      - UiRectBorder(fill parent):
+        radius = parent.radius[] - 1
+        color = binding: colorTheme[].borderOverlay
 
-    - LineEdit.new as root.hexEdit:
+    - LineEdit() as root.hexEdit:
       x = binding: root.panelX[] + CpPad + CpPreviewW + CpBarGap
       y = binding: root.panelY[] + CpPad + CpSvH + CpPad
       w = CpPanelW - CpPad * 2 - CpPreviewW - CpBarGap
@@ -358,17 +313,9 @@ method init*(this: ColorPickerPopup) =
       on this.textArea.textEdited:
         root.applyHex(this.text[])
 
-  this.svArea.popup = this
-  this.svArea.pickKind = pickSv
-  this.hueArea.popup = this
-  this.hueArea.pickKind = pickHue
-  this.alphaArea.popup = this
-  this.alphaArea.pickKind = pickAlpha
-
 
 proc connectColorPicker*(content: CodeEditorContent): ColorPickerPopup =
-  ## creates the color editor popup for `content` and connects it to the
-  ## editor's color-swatch-click events
+  ## creates the color editor popup for `content` and connects it to the editor's color-swatch-click events
   let popup = ColorPickerPopup.new()
   popup.content = content
 
@@ -378,8 +325,7 @@ proc connectColorPicker*(content: CodeEditorContent): ColorPickerPopup =
       initIfNeeded(popup)
     popup.open(req.lineI, req.startCol, req.endCol, req.globalPos)
 
-  # close when the editor text is replaced under the popup
-  # (file reload, another file opened)
+  # close when the editor text is replaced under the popup (file reload, another file opened)
   content.root.onTick.connectTo popup:
     if popup.visibility[] == visible and
         (popup.arrangement == nil or content.arrangement != popup.arrangement):

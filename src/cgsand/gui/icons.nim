@@ -1,11 +1,117 @@
-import pixie
+import pkg/[shady]
+import pkg/sigui/[uibase, rendering/rice_backend]
+import pkg/rice/shaders
+import pkg/pixie/common
 
-proc distanceToSegment(p, a, b: Vec2): float32 =
+
+type
+  ShaderIcon* = ref object of RootObj
+  
+  UiShaderIcon* = ref object of Uiobj
+    icon*: /ShaderIcon
+    color*: /Color = /"#ffffff".color
+
+  CloseButtonIcon* = ref object of ShaderIcon
+  MinimizeButtonIcon* = ref object of ShaderIcon
+  MaximizeButtonIcon* = ref object of ShaderIcon
+
+
+template makeIcon*(Typ: untyped, body: untyped) {.dirty.} =
+  method draw*(this: Typ, ctx: riceContexts.DrawContext, pos: Vec2, size: Vec2, color: Vec4) =
+    let shader = ctx.makeShader:
+      proc vert(gl_Position: var Vec4, ipos: Vec2, transform: Uniform[Mat4], size: Uniform[Vec2], px: Uniform[Vec2]) =
+        var pos {.out.}: Vec2
+        transformation(gl_Position, pos, size, px, ipos, transform.Mat4)
+
+      proc frag(glCol: var Vec4, size: Uniform[Vec2]) =
+        body
+
+    useAndPassUniforms shader
+    ctx.passTransform(shader, pos = pos, size = size)
+    draw ctx.rect
+
+
+method draw*(this: ShaderIcon, ctx: riceContexts.DrawContext, pos: Vec2, size: Vec2, color: Vec4) {.base.} = discard
+
+proc draw*(this: ShaderIcon, ctx: DrawContext, pos: Vec2, size: Vec2, color: Vec4) =
+  this.draw(ctx.RiceDrawContext.raw, pos, size, color)
+
+proc draw*(this: ShaderIcon, ctx: DrawContext, area: Uiobj, color: Color) =
+  this.draw(ctx.RiceDrawContext.raw, (area.globalXy + ctx.RiceDrawContext.raw.offset) * ctx.scale, area.wh * ctx.scale, color.vec4)
+
+method drawInner*(this: UiShaderIcon, ctx: DrawContext) =
+  glEnable(GlBlend)
+  glBlendFuncSeparate(GlOne, GlOneMinusSrcAlpha, GlOne, GlOne)
+  if this.icon[] != nil:
+    this.icon[].draw(ctx, this, this.color[])
+  glDisable(GlBlend)
+
+
+makeIcon CloseButtonIcon:
+  let p = vec2(
+    pos.x / size.x * 32.0,
+    pos.y / size.y * 32.0,
+  )
+
+  let a1 = vec2(9.0, 9.0)
+  let b1 = vec2(22.0, 22.0)
+  let ab1 = b1 - a1
+  let t1 = clamp(dot(p - a1, ab1) / dot(ab1, ab1), 0.0, 1.0)
+  let d1 = length(p - (a1 + ab1 * t1))
+
+  let a2 = vec2(22.0, 9.0)
+  let b2 = vec2(9.0, 22.0)
+  let ab2 = b2 - a2
+  let t2 = clamp(dot(p - a2, ab2) / dot(ab2, ab2), 0.0, 1.0)
+  let d2 = length(p - (a2 + ab2 * t2))
+
+  let intensity = clamp(1.0 - min(d1, d2) / 1.5, 0.0, 1.0)
+  glCol = @(color) * intensity
+
+
+makeIcon MinimizeButtonIcon:
+  let p = vec2(
+    pos.x / size.x * 32.0,
+    pos.y / size.y * 32.0,
+  )
+
+  let a = vec2(9.0, (32.0 - 1.0) / 2.0 + 32.0 / 6.0)
+  let b = vec2(22.0, (32.0 - 1.0) / 2.0 + 32.0 / 6.0)
   let ab = b - a
-  let ap = p - a
-  let t = clamp(dot(ap, ab) / dot(ab, ab), 0.0, 1.0)
-  let closestPoint = a + ab * t
-  return dist(p, closestPoint)
+  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0)
+  let d = length(p - (a + ab * t))
+
+  let intensity = clamp(1.0 - d / 1.5, 0.0, 1.0)
+  glCol = @(color) * intensity
+
+
+method draw*(this: MaximizeButtonIcon, ctx: riceContexts.DrawContext, pos: Vec2, size: Vec2, color: Vec4) =
+  let shader = ctx.makeShader:
+    proc vert(gl_Position: var Vec4, ipos: Vec2, transform: Uniform[Mat4], size: Uniform[Vec2], px: Uniform[Vec2]) =
+      var pos {.out.}: Vec2
+      transformation(gl_Position, pos, size, px, ipos, transform.Mat4)
+
+    proc frag(glCol: var Vec4, size: Uniform[Vec2]) =
+      let p = vec2(
+        pos.x / size.x * 32.0,
+        pos.y / size.y * 32.0,
+      ) - vec2((32.0 - 1.0) / 2.0, (32.0 - 1.0) / 2.0)
+
+      let q = abs(p) - vec2(6.5, 6.5) + vec2(4.0, 4.0)
+      let extDist = length(max(q, vec2(0.0)))
+      let intDist = min(max(q.x, q.y), 0.0)
+      let d = abs(extDist + intDist - 4.0)
+
+      let intensity = clamp(1.0 - d / 1.5, 0.0, 1.0)
+      glCol = @(color) * intensity
+
+  useAndPassUniforms shader
+  ctx.passTransform(shader, pos = pos, size = size)
+  draw ctx.rect
+
+
+# --- CPU-drawn icons ---
+# todo: use svg instead
 
 proc antialiasedIcon(sz: int32, thickness: float32, color: Color, combinedDist: proc(p: Vec2): float32): Image =
   ## paints pixels of an icon defined by `combinedDist` returning the distance
@@ -103,104 +209,3 @@ proc sceneTreeIcon*(scale: float32, color: Color = color(1, 1, 1)): Image =
     min(nodes, lines)
 
   result = antialiasedIcon(sz, thickness, color, combinedDist)
-
-proc maximizeIcon*(scale: float32): Image =
-  let sz = (32 * scale).round.int32
-  let myImage = newImage(sz, sz)
-  
-  let thickness = 1.5 * scale
-  let cornerRadius = 4.0 * scale
-
-  let center = vec2((sz.float - 1.0) / 2.0, (sz.float - 1.0) / 2.0)
-  
-  let pad = 9.0 * scale
-  let halfWidth = (sz.float - 1.0) / 2.0 - pad
-  let halfHeight = (sz.float - 1.0) / 2.0 - pad
-  let boxHalfSizes = vec2(halfWidth, halfHeight)
-
-  for y in 0..<sz:
-    for x in 0..<sz:
-      let idx = y * sz + x
-      
-      let p = vec2(x.float, y.float) - center
-
-      let q = vec2(abs(p.x) - boxHalfSizes.x + cornerRadius, abs(p.y) - boxHalfSizes.y + cornerRadius)
-      
-      let extDist = dist(max(q, 0.0), vec2(0.0, 0.0))
-      let intDist = min(max(q.x, q.y), 0.0)
-      
-      let distToBox = extDist + intDist - cornerRadius
-      
-      let distToOutline = abs(distToBox)
-      
-      var intensity = 1.0 - (distToOutline / thickness)
-      intensity = clamp(intensity, 0.0, 1.0)
-      
-      if intensity > 0.0:
-        let alpha = uint8(intensity * 255.0)
-        let colorValue = uint8(255.0 * intensity)
-        myImage.data[idx] = rgbx(colorValue, colorValue, colorValue, alpha)
-          
-  return myImage
-
-proc minimizeIcon*(scale: float32): Image =
-  let sz = (32 * scale).round.int32
-  let myImage = newImage(sz, sz)
-  
-  let thickness: float = 1.5 * scale
-  let pad: float = 9.0 * scale
-  
-  let centerY = (sz.float - 1.0) / 2.0
-  let pointA = vec2(pad, centerY + sz / 6)
-  let pointB = vec2(sz.float - 1.0 - pad, centerY + sz / 6)
-
-  for y in 0..<sz:
-    for x in 0..<sz:
-      let idx = y * sz + x
-      let p = vec2(x.float, y.float)
-
-      let minDist = distanceToSegment(p, pointA, pointB)
-      
-      var intensity = 1.0 - (minDist / thickness)
-      intensity = clamp(intensity, 0.0, 1.0)
-      
-      if intensity > 0.0:
-        let alpha = uint8(intensity * 255.0)
-        let colorValue = uint8(255.0 * intensity)
-        myImage.data[idx] = rgbx(colorValue, colorValue, colorValue, alpha)
-          
-  return myImage
-
-proc closeIcon*(scale: float32): Image =
-  let sz = (32 * scale).round.int32
-  let myImage = newImage(sz, sz)
-  
-  let thickness = 1.5 * scale
-  let pad = 9.0 * scale
-  let maxPos = sz.float - 1.0 - pad
-
-  let a1 = vec2(pad, pad)
-  let b1 = vec2(maxPos, maxPos)
-  
-  let a2 = vec2(maxPos, pad)
-  let b2 = vec2(pad, maxPos)
-
-  for y in 0..<sz:
-    for x in 0..<sz:
-      let idx = y * sz + x
-      let p = vec2(x.float, y.float)
-
-      let distMain = distanceToSegment(p, a1, b1)
-      let distAnti = distanceToSegment(p, a2, b2)
-      
-      let minDist = min(distMain, distAnti)
-      
-      var intensity = 1.0 - (minDist / thickness)
-      intensity = clamp(intensity, 0.0, 1.0)
-      
-      if intensity > 0.0:
-        let alpha = uint8(intensity * 255.0)
-        let colorValue = uint8(255.0 * intensity)
-        myImage.data[idx] = rgbx(colorValue, colorValue, colorValue, alpha)
-              
-  return myImage

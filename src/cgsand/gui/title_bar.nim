@@ -1,7 +1,6 @@
 import std/[os, algorithm, sequtils, strutils]
 import pkg/[ecs]
 import pkg/siwin/platforms/any/window
-import pkg/pixie/images
 import pkg/sigui/[uibase, mouseArea, animations, scrollArea, windowCreation]
 import pkg/toscel/[colors, fonts, comboBox, lineEdit, button, label, listWidget, menuBar, modalOverlay, dialogs]
 import ../logic/[configuration, file_openers, shortcuts, appinfo]
@@ -15,9 +14,9 @@ type
     isDir: bool
 
   TitleButton = ref object of Uiobj
-    pressedColor: Property[Color]
-    hoveredColor: Property[Color]
-    icon: Property[Image]
+    pressedColor: /Color
+    hoveredColor: /Color
+    icon*: /ShaderIcon
     activated: Event[void]
 
     mouseArea: MouseArea
@@ -29,20 +28,20 @@ type
       ## shown in the editor pane instead of the code editor while the opened
       ## file is binary
     terminal*: Uiobj
-    currentFile*: Property[string]
-    doc*: Property[ptr World]
-    fileOpener* {.unprintable.}: Property[seq[FileOpener]]
+    currentFile*: /string
+    doc*: /ptr World
+    fileOpener* {.unprintable.}: /seq[FileOpener]
     settingsOverlay* {.unprintable.}: ModalOverlay
       ## opened by the "Options" menu entry, the overlay itself is created in cgsand.nim
-    titleRegionStartX*: Property[float32]
+    titleRegionStartX*: /float32
       ## Local X coordinate after the interactive titlebar controls. On Windows
       ## the custom title region must start here so it does not steal clicks.
 
     menuBar: MenuBar
 
-    saveFileDialogOpened: Property[bool]
-    shortcutsDialogOpened: Property[bool]
-    aboutDialogOpened: Property[bool]
+    saveFileDialogOpened: /bool
+    shortcutsDialogOpened: /bool
+    aboutDialogOpened: /bool
 
 
 registerComponent TitleButton
@@ -74,15 +73,11 @@ method init(this: TitleButton) =
         - this.color.transition(0.1's):
           easing = outSquareEasing
 
-        - UiImage.new:
+        - UiShaderIcon.new:
           this.centerIn(parent)
           this.w[] = 32
           this.h[] = 32
-          this.image = binding:
-            if root.icon[] != nil:
-              root.root.ctx.imageFromBuffer(ivec2(root.icon[].width.int32, root.icon[].height.int32), root.icon[].data[0].addr)
-            else:
-              nil
+          icon = binding: root.icon[]
 
       on this.clicked:
         root.activated.emit()
@@ -620,7 +615,7 @@ method init*(this: TitleBar) =
 
       pressedColor = "#ca3e3eff".color
       hoveredColor = "#ff5959ff".color
-      icon = binding: closeIcon(this.root.uiScale[])
+      icon = CloseButtonIcon()
 
       on this.activated:
         close this.parentWindow
@@ -632,7 +627,7 @@ method init*(this: TitleBar) =
 
       pressedColor = "#3a5270ff".color # Deep pastel blue
       hoveredColor = "#5c7ca6ff".color # Soft denim blue
-      icon = binding: minimizeIcon(this.root.uiScale[])
+      icon = MinimizeButtonIcon()
 
       on this.activated:
         this.parentWindow.minimized = true
@@ -644,7 +639,7 @@ method init*(this: TitleBar) =
 
       pressedColor = "#3b6146ff".color # Muted pine
       hoveredColor = "#609470ff".color # Soft sage
-      icon = binding: maximizeIcon(this.root.uiScale[])
+      icon = MaximizeButtonIcon()
 
       on this.activated:
         this.parentWindow.maximized = not this.parentWindow.maximized
