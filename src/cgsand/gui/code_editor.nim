@@ -1191,7 +1191,8 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
   signal.match TextInputEvent:
     if currentFocus[] == this and this.arrangement != nil and not e.repeated:
       startEdit this
-      this.arrangement.insert(e.text)
+      if not this.arrangement.surroundSelections(e.text):
+        this.arrangement.insert(e.text)
       finishEdit this
       signal.handled = true
 
