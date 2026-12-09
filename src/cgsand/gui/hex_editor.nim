@@ -708,6 +708,24 @@ method init*(this: HexEditor) =
         w = binding: parent.w[] - ScrollBarWidth
 
 
+proc closeIfPath*(this: HexEditor, path: string) =
+  ## drop the open buffer when that file was deleted, so a later edit does not
+  ## write it back to disk
+  if path.len == 0 or this.content.path[].len == 0: return
+  if this.content.path[].absolutePath.normalizedPath != path.absolutePath.normalizedPath:
+    return
+  this.content.path[] = ""
+  this.content.data = @[]
+  this.content.errorMsg = ""
+  this.content.cursor = 0
+  this.content.nibble = 0
+  this.content.anchor = -1
+  this.content.undoHistory.setLen(0)
+  this.content.lastEditOffset = -1
+  this.content.updateHeight()
+  redraw(this.content)
+
+
 method canOpen(this: HexEditorFileOpener, target: Location): bool =
   ## accepts binary files up to `HexEditorMaxSize`; bigger files fall back
   ## to the code editor

@@ -294,6 +294,10 @@ proc setupApp*(win: UiWindow): CgsandApp =
       # --- application shortcuts (also listed in the "Key combinations" dialog
       # and shown as hints in the menubar) ---
 
+      - (shortcut(["Ctrl+Shift+N"], "file.new", "New file")):
+        on this.activated:
+          app.fileTree.promptNewFile()
+
       - (shortcut(["Ctrl+O"], "file.open", "Open")):
         on this.activated:
           app.titleBar.openScript()
@@ -372,6 +376,29 @@ proc setupApp*(win: UiWindow): CgsandApp =
     app.codeEditor.openedFile.connectTo app.codeEditor:
       hexShown[] = false
       config.scriptFile[] = app.codeEditor.content.path[]
+
+    app.titleBar.rebuildMenuBar()
+
+    app.titleBar.newFileRequested.connectTo app.titleBar:
+      app.fileTree.promptNewFile()
+
+    app.fileTree.fileDeleted.connectTo app.fileTree, path:
+      let gone = path.absolutePath.normalizedPath
+      let keptDirs = app.fileTree.expandedDirs[]
+      if app.hexEditor.content.path[].len > 0 and
+          app.hexEditor.content.path[].absolutePath.normalizedPath == gone:
+        app.hexEditor.closeIfPath(path)
+        hexShown[] = false
+      app.codeEditor.closeIfPath(path)
+      if config.scriptFile[].len > 0 and
+          config.scriptFile[].absolutePath.normalizedPath == gone:
+        # the code editor may still hold another file that was hidden by the
+        # hex view; keep that as the current file, otherwise clear it
+        if app.codeEditor.content.path[].len > 0:
+          config.scriptFile[] = app.codeEditor.content.path[]
+        else:
+          config.scriptFile[] = ""
+          app.fileTree.expandedDirs[] = keptDirs
 
     # find & replace panel for the code editor, reacts to the editor
     # Ctrl+F / Ctrl+H / F3 / Shift+F3 shortcuts

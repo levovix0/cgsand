@@ -42,6 +42,8 @@ type
     saveFileDialogOpened: /bool
     shortcutsDialogOpened: /bool
     aboutDialogOpened: /bool
+    newFileRequested*: Event[void]
+      ## File - New file; the app opens the file tree's create dialog
 
 
 registerComponent TitleButton
@@ -184,12 +186,17 @@ proc saveScript*(this: TitleBar) =
     editor.content.saveFile()
 
 
-proc rebuildMenuBar(this: TitleBar) =
+proc rebuildMenuBar*(this: TitleBar) =
   ## (re)creates all menus; called on init and on language change
   let menuBar = this.menuBar
   menuBar.clearMenus()
 
   menuBar.addMenu(tr"File", @[
+    MenuEntry(
+      text: tr"New file",
+      shortcut: shortcutDisplay("file.new"),
+      action: proc() = this.newFileRequested.emit(),
+    ),
     MenuEntry(
       text: tr"Open",
       shortcut: shortcutDisplay("file.open"),
