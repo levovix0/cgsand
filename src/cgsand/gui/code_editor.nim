@@ -1536,6 +1536,17 @@ proc open*(this: CodeEditor, target: Location) =
   this.openedFile.emit()
 
 
+proc closeIfPath*(this: CodeEditor, path: string) =
+  ## drop the open buffer when that file was deleted, so a later edit does not
+  ## write it back to disk
+  if path.len == 0 or this.content.path[].len == 0: return
+  if this.content.path[].absolutePath.normalizedPath != path.absolutePath.normalizedPath:
+    return
+  this.content.undoHistory.setLen(0)
+  this.content.path[] = ""
+  this.content.setArrangement("")
+
+
 method canOpen(this: CodeEditorFileOpener, target: Location): bool =
   fileExists(target.path)
 

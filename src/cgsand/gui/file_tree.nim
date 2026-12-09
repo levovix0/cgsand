@@ -1,13 +1,16 @@
 ## file tree panel like in VSCode: shows the directory tree of the workspace
 ## root, folders are expanded/collapsed by click, files are opened by click
 
-import std/[os, algorithm]
-import pkg/sigui/[uibase, mouseArea, scrollArea, layouts, animations, windowCreation]
-import pkg/toscel/[fonts, icons, transitions, colors, label]
-import ../logic/[configuration, file_openers]
+import std/[os, algorithm, strutils]
+import pkg/sigui/[uibase, events, mouseArea, scrollArea, layouts, animations, windowCreation]
+import pkg/toscel/[fonts, icons, transitions, colors, label, lineEdit, button, modalOverlay, focus]
+import ../logic/[configuration, file_openers, asyncio]
 import ./breadcrumbs
 
 type
+  FilePromptKind = enum
+    fpCreate, fpDelete
+
   TreeEntry = object
     name: string
     path: string
@@ -30,6 +33,31 @@ type
       ##   "dirname" expands <root>/dirname
       ##   "path/to/dirname" expands <root>/path/to/dirname
 
+    fileDeleted*: Event[string]
+      ## a file was removed from disk; the open editor should drop it
+
+    treeRevision: Property[int]
+      ## bumped after a file is created or deleted, so the rows are rebuilt
+    menuDir: string
+      ## directory a new file would be created in
+    menuFile: string
+      ## file under the menu, "" when the menu was opened on a folder
+    menuCanDelete: Property[bool]
+    menuX, menuY: Property[float32]
+    contextMenu: MouseArea
+
+    promptOpened: Property[bool]
+    promptOverlay: ModalOverlay
+    promptKind: FilePromptKind
+    promptDir: string
+    promptPath: string
+    promptName: Property[string]
+    promptError: Property[string]
+    pendingOpen: string
+      ## file to open on the next frame, so the Enter that confirmed the
+      ## dialog is not typed into the editor
+    openHooked: bool
+
 registerComponent FileTree
 
 
@@ -41,6 +69,9 @@ const
     # indent per nesting level; files reserve the same space for the chevron
     # as folders do, so icons of different rows stay aligned
   treeChevronSpace = 4 + treeIconSize + 4
+  menuItemH = 28'f32
+  menuW = 200'f32
+  menuH = menuItemH * 2
 
 
 proc `<`(a, b: TreeEntry): bool = a.name < b.name
@@ -81,8 +112,318 @@ proc visibleEntries(dir: string, dirRel: string, depth: int, expandedDirs: seq[s
   result.add sorted files
 
 
+proc validFileName(name: string): bool =
+  ## a single path segment that can be created on Windows and everywhere else
+  if name.len == 0 or name == "." or name == "..": return false
+  if name[^1] in {' ', '.'}: return false
+  for ch in name:
+    if ch in {'<', '>', ':', '"', '/', '\\', '|', '?', '*'}: return false
+  true
+
+
+proc closeMenu(this: FileTree) =
+  if this.contextMenu != nil:
+    this.contextMenu.visibility[] = collapsed
+
+
+proc revealDir(this: FileTree, dir: string) =
+  ## expand every folder from the tree root down to `dir`
+  let rel = dir.absolutePath.relativePath(this.rootPath[].absolutePath)
+  if rel == "." or rel.startsWith(".."): return
+  var dirs = this.expandedDirs[]
+  for part in allExpandedDirsTo(rel):
+    if part.len > 0 and part notin dirs:
+      dirs.add part
+  this.expandedDirs[] = dirs
+
+
+proc confirmPrompt(this: FileTree) =
+  if not this.promptOpened[]: return
+  if this.promptKind == fpCreate:
+    let name = this.promptName[].strip
+    if not validFileName(name):
+      this.promptError[] = tr"Enter a file name"
+      return
+    let path = this.promptDir / name
+    if fileExists(path) or dirExists(path):
+      this.promptError[] = tr"A file with this name already exists"
+      return
+    try:
+      writeFile(path, "")
+    except CatchableError as exc:
+      this.promptError[] = exc.msg
+      return
+    this.revealDir(this.promptDir)
+    this.treeRevision[] = this.treeRevision[] + 1
+    this.promptOpened[] = false
+    # opened on the next frame: the Enter key that confirmed the dialog also
+    # produces a text event, and opening now would type it into the new file
+    this.pendingOpen = path.absolutePath
+    if not this.openHooked and this.root != nil:
+      this.openHooked = true
+      this.root.onTick.connectTo this:
+        if this.pendingOpen.len == 0: return
+        let openPath = this.pendingOpen
+        this.pendingOpen = ""
+        this.fileOpener[].open(Location(path: openPath))
+  else:
+    if this.promptPath.len == 0 or not fileExists(this.promptPath): 
+      this.promptOpened[] = false
+      this.treeRevision[] = this.treeRevision[] + 1
+      return
+    # a save scheduled by the editor can still be in flight; wait for it so
+    # the write does not recreate the file after it is removed
+    var waited = 0
+    while fileSavesPending() and waited < 2000:
+      sleep(10)
+      waited += 10
+    try:
+      removeFile(this.promptPath)
+    except CatchableError as exc:
+      this.promptError[] = exc.msg
+      return
+    let deleted = this.promptPath
+    this.promptOpened[] = false
+    this.treeRevision[] = this.treeRevision[] + 1
+    this.fileDeleted.emit(deleted)
+
+
+proc ensurePrompt(this: FileTree) =
+  ## the dialog is a child of the window, so it is painted above the editor
+  if this.promptOverlay != nil: return
+  if this.root == nil: return
+  let tree = this
+  let overlay = ModalOverlay.new()
+  this.root.addChild(overlay)
+  initIfNeeded(overlay)
+  this.promptOverlay = overlay
+  overlay.content.w[] = 440
+  overlay.content.h[] = 176
+
+  overlay.opened.changed.connectTo overlay:
+    if not overlay.opened[]:
+      tree.promptOpened[] = false
+
+  overlay.gotSignal.connectTo overlay, signal:
+    if not tree.promptOpened[]: return
+    if signal of WindowEvent and signal.WindowEvent.event of KeyEvent:
+      let e = (ref KeyEvent)(signal.WindowEvent.event)
+      if e.pressed and e.key == Key.enter:
+        signal.WindowEvent.handled = true
+        tree.confirmPrompt()
+
+  overlay.makeLayout:
+    opened = binding: tree.promptOpened[]
+
+    --- Uiobj.new:
+      <--- {update}: tree.promptOpened[]; config.language[]
+
+      if tree.promptOpened[]:
+        this.fill(parent.content)
+
+        - UiRect.new:
+          this.fill(parent)
+          radius = 8
+          color = binding: colorTheme[].bgOverlay
+
+        - UiRectBorder.new:
+          this.fill(parent)
+          radius = 8
+          borderWidth = 1
+          color = binding: colorTheme[].borderOverlay
+
+        - Label.new:
+          left = parent.left + 16
+          centerY = parent.top + 28
+          text = if tree.promptKind == fpCreate: tr"New file" else: tr"Delete file"
+          fontSize = 16
+          color = binding: colorTheme[].sText
+
+        if tree.promptKind == fpCreate:
+          - LineEdit.new:
+            left = parent.left + 16
+            right = parent.right - 16
+            top = parent.top + 52
+            placeholder = tr"File name"
+            text = tree.promptName[]
+            tree.promptName[] = binding: this.text[]
+            valid = binding: tree.promptError[].len == 0
+
+            on this.textArea.textEdited:
+              tree.promptError[] = ""
+
+            setFocus this
+        else:
+          - Label.new:
+            left = parent.left + 16
+            right = parent.right - 16
+            top = parent.top + 58
+            text = tr"Delete this file?" & " " & tree.promptPath.splitPath.tail
+            fontSize = 14
+            color = binding: colorTheme[].sText
+
+        - Label.new:
+          left = parent.left + 16
+          right = parent.right - 16
+          top = parent.top + 96
+          text = binding: tree.promptError[]
+          fontSize = 13
+          color = binding: colorTheme[].sError
+
+        - Button.new as confirmButton:
+          right = parent.right - 16
+          bottom = parent.bottom - 16
+          text = if tree.promptKind == fpCreate: tr"Create" else: tr"Delete"
+          accent = true
+
+          on this.activated:
+            tree.confirmPrompt()
+
+        - Button.new:
+          right = confirmButton.left - 8
+          bottom = parent.bottom - 16
+          text = tr"Cancel"
+
+          on this.activated:
+            tree.promptOpened[] = false
+
+
+proc beginCreate(this: FileTree) =
+  this.closeMenu()
+  this.promptKind = fpCreate
+  this.promptDir = this.menuDir
+  this.promptName[] = ""
+  this.promptError[] = ""
+  this.promptOpened[] = true
+  this.ensurePrompt()
+
+
+proc beginDelete(this: FileTree) =
+  if not this.menuCanDelete[]: return
+  this.closeMenu()
+  this.promptKind = fpDelete
+  this.promptPath = this.menuFile
+  this.promptError[] = ""
+  this.promptOpened[] = true
+  this.ensurePrompt()
+
+
+proc ensureMenu(this: FileTree) =
+  if this.contextMenu != nil: return
+  if this.root == nil: return
+  let tree = this
+  let menu = MouseArea.new()
+  this.root.addChild(menu)
+  initIfNeeded(menu)
+  this.contextMenu = menu
+
+  menu.makeLayout:
+    x = 0
+    y = 0
+    w = binding: parent.w[]
+    h = binding: parent.h[]
+    visibility = collapsed
+    acceptedButtons = {MouseButton.left, MouseButton.middle, MouseButton.right}
+    allowEventFallthrough = true
+
+    on this.pressed[] == true:
+      let p = this.mouseXy[]
+      if not (p.x in tree.menuX[] .. tree.menuX[] + menuW and
+          p.y in tree.menuY[] .. tree.menuY[] + menuH):
+        tree.closeMenu()
+
+    on this.scrolled:
+      tree.closeMenu()
+
+    - UiRect.new:
+      x = binding: tree.menuX[]
+      y = binding: tree.menuY[]
+      w = menuW
+      h = menuH
+      radius = 4
+      color = colorTheme[].bgExplorer
+
+    - UiRectBorder.new:
+      x = binding: tree.menuX[]
+      y = binding: tree.menuY[]
+      w = menuW
+      h = menuH
+      radius = 4
+      borderWidth = 1
+      color = colorTheme[].borderOverlay
+
+    - MouseArea.new:
+      x = binding: tree.menuX[]
+      y = binding: tree.menuY[]
+      w = menuW
+      h = menuItemH
+      cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
+
+      - UiRect.new:
+        this.fill(parent)
+        radius = 2
+        color = binding:
+          if parent.hovered[]: colorTheme[].bgSelection
+          else: color(0'f32, 0'f32, 0'f32, 0'f32)
+
+      - UiText.new:
+        x = 10
+        centerY = parent.center
+        text = binding: locale[].tr"New file"
+        font = font_default.withSize(13)
+        color = binding: colorTheme[].sText
+
+      on this.clicked:
+        tree.beginCreate()
+
+    - MouseArea.new:
+      x = binding: tree.menuX[]
+      y = binding: tree.menuY[] + menuItemH
+      w = menuW
+      h = menuItemH
+      cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.arrow)
+
+      - UiRect.new:
+        this.fill(parent)
+        radius = 2
+        color = binding:
+          if parent.hovered[] and tree.menuCanDelete[]: colorTheme[].bgSelection
+          else: color(0'f32, 0'f32, 0'f32, 0'f32)
+
+      - UiText.new:
+        x = 10
+        centerY = parent.center
+        text = binding: locale[].tr"Delete"
+        font = font_default.withSize(13)
+        color = binding:
+          if tree.menuCanDelete[]: colorTheme[].sText
+          else: colorTheme[].fgMuted
+
+      on this.clicked:
+        tree.beginDelete()
+
+
+proc showMenu(this: FileTree, path: string, isDir: bool, pos: Vec2) =
+  if this.root == nil: return
+  this.menuDir = if isDir: path else: path.parentDir
+  this.menuFile = if isDir: "" else: path
+  this.menuCanDelete[] = not isDir and fileExists(path)
+  this.ensureMenu()
+  this.menuX[] = pos.x.clamp(0'f32, max(this.root.w[] - menuW, 0'f32))
+  this.menuY[] = pos.y.clamp(0'f32, max(this.root.h[] - menuH, 0'f32))
+  this.contextMenu.visibility[] = visible
+
+
 method init(this: FileTree) =
   procCall this.super.init()
+
+  this.treeRevision = 0.property
+  this.menuCanDelete = false.property
+  this.menuX = 0'f32.property
+  this.menuY = 0'f32.property
+  this.promptOpened = false.property
+  this.promptName = "".property
+  this.promptError = "".property
 
   this.makeLayout:
     - UiRect.new:
@@ -125,7 +466,7 @@ method init(this: FileTree) =
           this.targetY[] = this.targetY[].clamp(0, (this.scrollH[] - this.h[]).max(0))
 
       --- Layout.col:  # the tree, recreated when the root, opened file, folders or language change
-        <--- {update}: root.rootPath[]; root.expandedDirs[]; config.language[]
+        <--- {update}: root.rootPath[]; root.expandedDirs[]; config.language[]; root.treeRevision[]
 
         var entries: seq[TreeEntry]
         try:
@@ -136,6 +477,7 @@ method init(this: FileTree) =
         for entryI, entry in entries:
           var entry = entry
           let entryPath = entry.path.absolutePath
+          let entryIsDir = entry.isDir
           let indent = entry.depth.float32 * treeIndentStep
 
           - MouseArea.new:
@@ -188,6 +530,12 @@ method init(this: FileTree) =
 
               addTransition this.color
 
+            on MouseButtonEvent:
+              if e.pressed and e.button == MouseButton.right and this.hovered[] and
+                  not signal.handled:
+                signal.handled = true
+                root.showMenu(entryPath, entryIsDir, this.globalXy + this.mouseXy[])
+
             on this.clicked:
               if entry.isDir:
                 var dirs = root.expandedDirs[]
@@ -212,3 +560,16 @@ method init(this: FileTree) =
           mouseMove[] = MouseMoveEvent(window: win.siwinWindow, pos: win.mouseState.pos,
             kind: MouseMoveKind.move)
           win.recieve(WindowEvent(sender: win, event: mouseMove))
+
+
+method recieve*(this: FileTree, signal: Signal) =
+  procCall this.super.recieve(signal)
+  if signal of WindowEvent and signal.WindowEvent.event of MouseButtonEvent and
+      signal.WindowEvent.handled == false:
+    let e = (ref MouseButtonEvent)signal.WindowEvent.event
+    if e.pressed and e.button == MouseButton.right and this.root != nil:
+      let pos = this.root.mouseState.pos
+      if pos.x >= this.globalX[] and pos.x < this.globalX[] + this.w[] and
+          pos.y >= this.globalY[] and pos.y < this.globalY[] + this.h[]:
+        signal.WindowEvent.handled = true
+        this.showMenu(this.rootPath[], true, pos)
