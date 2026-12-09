@@ -1,7 +1,7 @@
 import std/[unicode, sequtils, sets, strutils, algorithm]
 import pkg/[vmath, bumpy, chroma]
 import pkg/sigui/[rendering]
-import ./[syntax_highlighting]
+import ./[syntax_highlighting, unicodeutils]
 
 
 type
@@ -279,15 +279,27 @@ proc prepareExtend(arrangement: CodeArrangement, c: var CursorPos, extend: bool)
   else:
     c.hasSelection = false
 
+proc sameJumpRun(a, b: Rune): bool =
+  ## Ctrl+Left/Right cross one run: a word, a row of symbols, or a row of spaces
+  proc kind(r: Rune): int =
+    if r.isWhiteSpace: 0
+    elif r.isWordRune: 1
+    else: 2
+  kind(a) == kind(b)
+
 proc moveCursorLeft*(arrangement: CodeArrangement, cursorIdx: int, extend: bool = false, prevWord: bool = false) =
   var c = arrangement.cursors[cursorIdx]
   prepareExtend(arrangement, c, extend)
   
   if c.col > 0:
-    dec c.col
+    let runes = arrangement.lines[c.line].arrangement.runes
     if prevWord:
-      while c.col > 0 and not arrangement.lines[c.line].arrangement.runes[c.col - 1].isWhiteSpace:
+      let first = runes[c.col - 1]
+      dec c.col
+      while c.col > 0 and sameJumpRun(first, runes[c.col - 1]):
         dec c.col
+    else:
+      dec c.col
   elif c.line > 0:
     let prev = arrangement.prevVisibleLine(c.line)
     if prev != c.line:
@@ -300,12 +312,16 @@ proc moveCursorRight*(arrangement: CodeArrangement, cursorIdx: int, extend: bool
   var c = arrangement.cursors[cursorIdx]
   prepareExtend(arrangement, c, extend)
 
-  let lineLen = arrangement.lines[c.line].arrangement.runes.len
+  let runes = arrangement.lines[c.line].arrangement.runes
+  let lineLen = runes.len
   if c.col < lineLen:
-    inc c.col
     if nextWord:
-      while c.col < lineLen and not arrangement.lines[c.line].arrangement.runes[c.col].isWhiteSpace:
+      let first = runes[c.col]
+      inc c.col
+      while c.col < lineLen and sameJumpRun(first, runes[c.col]):
         inc c.col
+    else:
+      inc c.col
   else:
     let next = arrangement.nextVisibleLine(c.line)
     if next != c.line:
