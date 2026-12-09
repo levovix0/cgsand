@@ -154,6 +154,18 @@
     "Key combinations": {
       "": "Комбинации клавиш"
     },
+    "Click an editor command and press a new combination.": {
+      "": "Нажмите на команду редактора и задайте сочетание."
+    },
+    "Ctrl, Alt, Super, or a function key.": {
+      "": "Ctrl, Alt, Super или функциональная клавиша."
+    },
+    "Backspace restores the default, Escape closes the list.": {
+      "": "Backspace возвращает сочетание по умолчанию, Escape закрывает список."
+    },
+    "Press a key combination": {
+      "": "Нажмите сочетание клавиш"
+    },
     "Save": {
       "": "Сохранить"
     },

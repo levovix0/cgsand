@@ -300,6 +300,9 @@ method init*(this: TitleBar) =
     config.language.changed.connectTo root.eventHandler:
       root.rebuildMenuBar()
 
+    shortcutsChanged.connectTo root:
+      root.rebuildMenuBar()
+
     root.rebuildMenuBar()
 
 
@@ -455,16 +458,16 @@ method init*(this: TitleBar) =
       on shortcutsDialog.opened.changed:
         if not shortcutsDialog.opened[]:
           root.shortcutsDialogOpened[] = false
+          cancelShortcutCapture()
 
       shortcutsDialog.content.w[] = 520
 
-      --- Uiobj.new:  # recreated on language change and on open, so the list
-        # always shows the currently registered shortcuts
-        <--- {update}: config.language[]; root.shortcutsDialogOpened[]
+      --- Uiobj.new:  # recreated on language change, on open and after a rebind
+        <--- {update}: config.language[]; root.shortcutsDialogOpened[]; shortcutsRevision[]
 
         let groups = shortcutGroups()
         let listH = groups.len.float32 * 30 + appShortcuts.len.float32 * 34
-        parent.content.h[] = min(56 + listH + 14, 620).max(120)
+        parent.content.h[] = min(118 + listH + 14, 680).max(180)
 
         this.fill(parent.content)
 
@@ -487,10 +490,31 @@ method init*(this: TitleBar) =
           color = binding: colorTheme[].sText
           fontSize = 18
 
+        - UiText.new:
+          left = parent.left + 14
+          top = parent.top + 44
+          text = tr"Click an editor command and press a new combination."
+          font = font_default.withSize(12)
+          color = binding: colorTheme[].fgMuted
+
+        - UiText.new:
+          left = parent.left + 14
+          top = parent.top + 62
+          text = tr"Ctrl, Alt, Super, or a function key."
+          font = font_default.withSize(12)
+          color = binding: colorTheme[].fgMuted
+
+        - UiText.new:
+          left = parent.left + 14
+          top = parent.top + 80
+          text = tr"Backspace restores the default, Escape closes the list."
+          font = font_default.withSize(12)
+          color = binding: colorTheme[].fgMuted
+
         - ScrollArea.new:
           left = parent.left + 14
           right = parent.right - 14
-          top = parent.top + 56
+          top = parent.top + 104
           bottom = parent.bottom - 14
 
           - Uiobj.new:  # shortcut rows, height known in advance so scrolling works
@@ -512,19 +536,40 @@ method init*(this: TitleBar) =
               rowY += 30
 
               for i in indexes:
+                let shortcutId = appShortcuts[i].id
+                let rebindable = shortcutId.shortcutRebindable
+                let capturing = capturedShortcutId() == shortcutId
+
+                if rebindable:
+                  - MouseArea.new:
+                    left = parent.left
+                    top = parent.top + rowY
+                    w = binding: parent.w[]
+                    h = 34
+                    cursor = (ref Cursor)(kind: builtin, builtin: BuiltinCursor.pointingHand)
+
+                    on this.clicked:
+                      beginRebind(shortcutId)
+
                 - UiText.new:
                   left = parent.left
                   centerY = parent.top + rowY + 12
-                  text = shortcutTitle(appShortcuts[i].id)
+                  text = shortcutTitle(shortcutId)
                   font = font_default.withSize(14)
                   color = binding: colorTheme[].sText
 
                 - UiText.new:
                   right = parent.right
                   centerY = parent.top + rowY + 12
-                  text = sequencesDisplay(appShortcuts[i].keys)
+                  text =
+                    if capturing: tr"Press a key combination"
+                    elif shortcutKeys(shortcutId).len == 0: "—"
+                    else: sequencesDisplay(shortcutKeys(shortcutId))
                   font = font_default.withSize(14)
-                  color = binding: colorTheme[].fgMuted
+                  color = binding:
+                    if capturing: colorTheme[].cActive
+                    elif rebindable: colorTheme[].sText
+                    else: colorTheme[].fgMuted
 
                 rowY += 34
 

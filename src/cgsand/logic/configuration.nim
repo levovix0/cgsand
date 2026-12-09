@@ -191,6 +191,10 @@ genconfig Config:
   nimCompiler: string = "nim"
   nimsuggest: string = "nimsuggest"
 
+  ## overrides for editor shortcuts: "edit.undo=Ctrl+Y|edit.copy=Ctrl+Shift+C"
+  ## an id with an empty value clears that shortcut; a missing id keeps the default
+  editorShortcuts: string = ""
+
 
 
 proc parseHook*(s: string, i: var int, res: var Color) =

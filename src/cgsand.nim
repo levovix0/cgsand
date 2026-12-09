@@ -346,6 +346,9 @@ proc setupApp*(win: UiWindow): CgsandApp =
         visibility = binding:
           if app.settingsWindow.opened[]: Visibility.visible else: Visibility.collapsed
 
+      # last, so a shortcut capture sees the key before any other shortcut
+      - ShortcutCapture.new
+
       app.titleBar.settingsOverlay = app.settingsWindow
 
 

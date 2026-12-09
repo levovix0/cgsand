@@ -1189,7 +1189,8 @@ method recieve*(this: CodeEditorContent, signal: Signal) =
       n = n.parent
 
   signal.match TextInputEvent:
-    if currentFocus[] == this and this.arrangement != nil and not e.repeated:
+    # a handled event is a shortcut capture (or another consumer), not text
+    if not signal.handled and currentFocus[] == this and this.arrangement != nil and not e.repeated:
       startEdit this
       this.arrangement.insert(e.text)
       finishEdit this
