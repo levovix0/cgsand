@@ -40,6 +40,92 @@ proc insert*(arr: CodeArrangement, text: string) =
   arr.collapseDuplicatedCursors()
 
 
+proc closingBracket(openCh: Rune): Rune =
+  case openCh
+  of Rune('('): Rune(')')
+  of Rune('['): Rune(']')
+  of Rune('{'): Rune('}')
+  else: Rune('\0')
+
+
+proc selectionHasText(arr: CodeArrangement, cursorI: int): bool =
+  let c = arr.cursors[cursorI]
+  if c.isDuplicate or not c.hasSelection: return false
+  let (sl, sc, el, ec) = selectionBounds(c, arr.selectionMode)
+  case arr.selectionMode
+  of LineSelection:
+    sl != el or sc != ec
+  of BlockSelection:
+    if sc >= ec: return false
+    for lineI in sl .. el:
+      if lineI < 0 or lineI >= arr.lines.len: continue
+      let n = arr.lines[lineI].runes.len
+      if min(sc, n) < min(ec, n): return true
+    false
+
+
+proc placeCursor(arr: CodeArrangement, cursorI, line, col: int) =
+  arr.setSelection(cursorI, line, col, line, col)
+
+
+proc surroundSelections*(arr: CodeArrangement, text: string): bool =
+  ## When `text` is `(`, `[` or `{` and a cursor has a selection, wrap that
+  ## selection in the matching brackets and leave the cursor after the closer.
+  ## Cursors without a selection, in the same edit, just receive the opener.
+  ## Returns false when nothing was wrapped, so the caller inserts `text` as usual.
+  let typed = text.toRunes
+  if typed.len != 1: return false
+  let openCh = typed[0]
+  let closeCh = closingBracket(openCh)
+  if closeCh == Rune('\0'): return false
+
+  var any = false
+  for cursorI in 0 ..< arr.cursors.len:
+    if arr.selectionHasText(cursorI):
+      any = true
+      break
+  if not any: return false
+
+  for cursorI in arr.sortedCursorIndices():
+    if not arr.selectionHasText(cursorI):
+      arr.deleteSelectionOf(cursorI)
+      let c = arr.cursors[cursorI]
+      arr.insertAt(c.line, c.col, @[openCh])
+      continue
+
+    let (sl, sc, el, ec) = selectionBounds(arr.cursors[cursorI], arr.selectionMode)
+    case arr.selectionMode
+    of LineSelection:
+      arr.insertAt(el, ec, @[closeCh])
+      arr.insertAt(sl, sc, @[openCh])
+      # the opener shifts the closer by one only when both land on the same line
+      if sl == el:
+        arr.placeCursor(cursorI, sl, ec + 2)
+      else:
+        arr.placeCursor(cursorI, el, ec + 1)
+    of BlockSelection:
+      var placeLine = el
+      var placeCol = min(ec, arr.lines[el].runes.len)
+      var wrappedEnd = false
+      for lineI in countdown(el, sl):
+        if lineI < 0 or lineI >= arr.lines.len: continue
+        let n = arr.lines[lineI].runes.len
+        let a = min(sc, n)
+        let b = min(ec, n)
+        if a >= b: continue
+        arr.insertAt(lineI, b, @[closeCh])
+        arr.insertAt(lineI, a, @[openCh])
+        if lineI == el:
+          wrappedEnd = true
+          placeCol = b + 2
+      if not wrappedEnd:
+        placeCol = min(placeCol, arr.lines[el].runes.len)
+      arr.placeCursor(cursorI, placeLine, placeCol)
+
+  arr.collapseDuplicatedCursors()
+  true
+
+
 proc duplicateSelectionsOrLines*(arr: CodeArrangement) =
   ## With selections, duplicate every selected fragment immediately after
   ## itself and keep the copies selected. Without selections, duplicate every
