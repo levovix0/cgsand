@@ -444,7 +444,7 @@ method recieve*(this: TerminalContent, signal: Signal) =
       n = n.parent
 
   signal.match TextInputEvent:
-    if currentFocus[] == this and this.terminal != nil:
+    if not signal.handled and currentFocus[] == this and this.terminal != nil:
       # control characters (enter, tab, ...) arrive as KeyEvent instead
       var text = ""
       for r in e.text.runes:
