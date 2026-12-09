@@ -298,6 +298,22 @@ proc beginCreate(this: FileTree) =
   this.ensurePrompt()
 
 
+proc promptNewFile*(this: FileTree) =
+  ## ask for a file name; the file is created in the open file's folder when
+  ## that folder is inside the workspace, otherwise in the workspace root
+  if this.promptOpened[]: return
+  var dir = this.rootPath[]
+  let current = this.currentFile[]
+  if current.len > 0:
+    let parent = current.parentDir
+    if parent.len > 0 and dirExists(parent):
+      let rel = parent.absolutePath.relativePath(this.rootPath[].absolutePath)
+      if rel == "." or (not rel.startsWith("..") and not isAbsolute(rel)):
+        dir = parent
+  this.menuDir = dir
+  this.beginCreate()
+
+
 proc beginDelete(this: FileTree) =
   if not this.menuCanDelete[]: return
   this.closeMenu()

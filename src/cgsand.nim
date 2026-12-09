@@ -294,6 +294,10 @@ proc setupApp*(win: UiWindow): CgsandApp =
       # --- application shortcuts (also listed in the "Key combinations" dialog
       # and shown as hints in the menubar) ---
 
+      - (shortcut(["Ctrl+Shift+N"], "file.new", "New file")):
+        on this.activated:
+          app.fileTree.promptNewFile()
+
       - (shortcut(["Ctrl+O"], "file.open", "Open")):
         on this.activated:
           app.titleBar.openScript()
@@ -372,6 +376,11 @@ proc setupApp*(win: UiWindow): CgsandApp =
     app.codeEditor.openedFile.connectTo app.codeEditor:
       hexShown[] = false
       config.scriptFile[] = app.codeEditor.content.path[]
+
+    app.titleBar.rebuildMenuBar()
+
+    app.titleBar.newFileRequested.connectTo app.titleBar:
+      app.fileTree.promptNewFile()
 
     app.fileTree.fileDeleted.connectTo app.fileTree, path:
       let gone = path.absolutePath.normalizedPath
